@@ -3,6 +3,8 @@ import { allowHeader, handleA2aJsonRpc, methodNotAllowedBody } from "@x402orcle/
 import { oracleEnv } from "../../lib/env";
 
 export const dynamic = "force-dynamic";
+export const preferredRegion = "fra1";
+export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
   const env = oracleEnv();

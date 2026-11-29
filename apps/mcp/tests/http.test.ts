@@ -13,6 +13,20 @@ const env = loadEnv({
 
 const app = createOracleApp(env);
 
+function assertSingleValidPaymentRequired(header: string | undefined) {
+  expect(header).toBeTruthy();
+  expect(header!).not.toContain(",");
+  const decoded = JSON.parse(Buffer.from(header!, "base64").toString("utf8")) as {
+    x402Version?: number;
+    accepts?: unknown[];
+    extensions?: { bazaar?: unknown };
+  };
+  expect(decoded.x402Version).toBe(2);
+  expect(Array.isArray(decoded.accepts) && decoded.accepts.length).toBeGreaterThan(0);
+  expect(decoded.extensions?.bazaar).toBeDefined();
+  return decoded;
+}
+
 describe("oracle http", () => {
   it("health is free and seller-only", async () => {
     const res = await request(app).get("/health");
@@ -26,7 +40,7 @@ describe("oracle http", () => {
       .post("/api/consult/oracle_ask")
       .send({ question: "How do I rank on Bazaar?" });
     expect(res.status).toBe(402);
-    expect(res.headers["payment-required"]).toBeTruthy();
+    assertSingleValidPaymentRequired(res.headers["payment-required"]);
     expect(res.body.extensions.bazaar.info.input.method).toBe("POST");
     expect(res.body.extensions.bazaar.schema.$schema).toMatch(/json-schema/);
     expect(res.body.resource.url).toContain("/api/consult/oracle_ask");
@@ -36,7 +50,7 @@ describe("oracle http", () => {
     for (const tool of ["oracle_ask", "oracle_diagnose_402", "oracle_review_mcp", "oracle_bazaar_rewrite", "complete_oracle_task"]) {
       const res = await request(app).post(`/api/consult/${tool}`).set("Content-Type", "application/json");
       expect(res.status).toBe(402);
-      expect(res.headers["payment-required"]).toBeTruthy();
+      assertSingleValidPaymentRequired(res.headers["payment-required"]);
     }
   });
 
@@ -146,19 +160,61 @@ describe("oracle http", () => {
     expect(res.body.result.isError).toBe(true);
     expect(res.body.result.structuredContent.x402Version).toBe(2);
     expect(res.body.result._meta?.["x402/payment-required"]?.x402Version).toBe(2);
-    expect(res.headers["payment-required"]).toBeTruthy();
+    assertSingleValidPaymentRequired(res.headers["payment-required"]);
+  });
+
+  it("MCP initialize returns single mcp-session-id and tools/call accepts PAYMENT-SIGNATURE header", async () => {
+    const init = await request(app).post("/mcp").send({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2025-03-26", clientInfo: { name: "test", version: "1" }, capabilities: {} },
+    });
+    expect(init.status).toBe(200);
+    expect(init.headers["mcp-session-id"]).toMatch(/^session-/);
+    expect(init.headers["mcp-session-id"]).not.toContain(",");
+
+    const mint = await request(app).post("/v1/demo/mint-payment").send({ tool: "oracle_ask" });
+    expect(mint.status).toBe(200);
+    const paid = await request(app)
+      .post("/mcp")
+      .set("PAYMENT-SIGNATURE", mint.body.payment_signature_header)
+      .send({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "oracle_ask", arguments: { question: "header payment in MCP?" } },
+      });
+    expect(paid.status).toBe(200);
+    expect(paid.body.result.isError).toBeUndefined();
+    expect(paid.body.result.structuredContent.verdict).toBeTruthy();
+
+    const invalid = await request(app)
+      .post("/mcp")
+      .set("PAYMENT-SIGNATURE", "not-valid-base64!!!")
+      .send({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: { name: "oracle_ask", arguments: { question: "bad header?" } },
+      });
+    expect(invalid.status).toBe(200);
+    expect(invalid.body.result.isError).toBe(true);
+    expect(invalid.body.result.structuredContent.error).toBe("INVALID_PAYMENT_SIGNATURE");
+    assertSingleValidPaymentRequired(invalid.headers["payment-required"]);
   });
 
   it("GET /mcp serves JSON card and raw POST or ?probe=402 returns 402", async () => {
     const postProbe = await request(app).post("/mcp").send({});
     expect(postProbe.status).toBe(402);
-    expect(postProbe.headers["payment-required"]).toBeTruthy();
+    assertSingleValidPaymentRequired(postProbe.headers["payment-required"]);
     expect(postProbe.body.x402Version).toBe(2);
     expect(postProbe.body.resource.url).toBe(`${env.publicBaseUrl}/mcp`);
 
     const getCard = await request(app).get("/mcp");
     expect(getCard.status).toBe(200);
     expect(getCard.body.transport).toBe("streamable-http");
+    expect(getCard.body.usage).not.toContain("not Server-Sent Events");
 
     const getCatalog = await request(app).get("/mcp?info=true");
     expect(getCatalog.status).toBe(200);
@@ -166,7 +222,7 @@ describe("oracle http", () => {
 
     const getProbe = await request(app).get("/mcp?probe=402");
     expect(getProbe.status).toBe(402);
-    expect(getProbe.headers["payment-required"]).toBeTruthy();
+    assertSingleValidPaymentRequired(getProbe.headers["payment-required"]);
     expect(getProbe.body.catalog).toBeDefined();
   });
 
@@ -209,10 +265,17 @@ describe("oracle http", () => {
     expect(mint.headers.allow).toBe("POST, OPTIONS");
   });
 
-  it("GET /mcp with pure SSE Accept returns 200 and text/event-stream", async () => {
+  it("GET /mcp with pure SSE Accept returns 200 and text/event-stream, while Accept: application/json, text/event-stream returns JSON", async () => {
     const res = await request(app).get("/mcp").set("Accept", "text/event-stream");
     expect(res.status).toBe(200);
     expect(res.headers["content-type"]).toContain("text/event-stream");
+    expect(res.text).toContain("event: endpoint");
+    expect(res.text).toContain(`data: ${env.publicBaseUrl}/mcp`);
+
+    const dual = await request(app).get("/mcp").set("Accept", "application/json, text/event-stream");
+    expect(dual.status).toBe(200);
+    expect(dual.headers["content-type"]).toContain("application/json");
+    expect(dual.body.transport).toBe("streamable-http");
   });
 
   it("malformed PAYMENT-SIGNATURE returns 402 INVALID_PAYMENT_SIGNATURE", async () => {
@@ -222,7 +285,7 @@ describe("oracle http", () => {
       .send({ question: "test" });
     expect(res.status).toBe(402);
     expect(res.body.error).toBe("INVALID_PAYMENT_SIGNATURE");
-    expect(res.headers["payment-required"]).toBeTruthy();
+    assertSingleValidPaymentRequired(res.headers["payment-required"]);
   });
 
   it("https public host refuses demo mint", async () => {

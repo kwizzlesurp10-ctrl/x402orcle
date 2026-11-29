@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import { NextRequest } from "next/server";
+import {
+  buildDemoPaymentPayload,
+  buildPaymentRequired,
+  clampPrice,
+  loadEnv,
+  requireTool,
+} from "@x402orcle/oracle-brain";
+import {
+  GET as consultGet,
+  OPTIONS as consultOptions,
+  POST as consultPost,
+} from "../app/api/consult/[tool]/route";
+import { GET as apiHealthGet } from "../app/api/health/route";
+import { GET as rootHealthGet } from "../app/health/route";
+
+describe("apps/web /api/consult/[tool] and health routes", () => {
+  it("/api/health and /health derive pay_to_configured dynamically and return 200", async () => {
+    for (const handler of [apiHealthGet, rootHealthGet]) {
+      const res = handler();
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { ok: boolean; pay_to_configured: boolean; wallet_configured: boolean };
+      expect(body.ok).toBe(true);
+      expect(body.wallet_configured).toBe(false);
+      expect(body.pay_to_configured).toBe(true);
+    }
+  });
+
+  it("/api/consult/[tool] emits single valid payment-required on unpaid 402 and handles paid/malformed/unknown", async () => {
+    const unpaid = await consultPost(
+      new NextRequest("http://127.0.0.1:3000/api/consult/oracle_ask", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ question: "Why 402?" }),
+      }),
+      { params: Promise.resolve({ tool: "oracle_ask" }) },
+    );
+    expect(unpaid.status).toBe(402);
+    const hdr = unpaid.headers.get("payment-required");
+    expect(hdr).toBeTruthy();
+    expect(hdr!).not.toContain(",");
+    const decoded = JSON.parse(Buffer.from(hdr!, "base64").toString("utf8")) as { x402Version?: number };
+    expect(decoded.x402Version).toBe(2);
+
+    const demoEnv = loadEnv({
+      NODE_ENV: "test",
+      X402_PAY_TO: "0x0d25A44f74868eCE53B305C97139CF4B62963410",
+      DEMO_MODE: "true",
+      PUBLIC_BASE_URL: "http://127.0.0.1:3000",
+    });
+    const pr = buildPaymentRequired({
+      env: demoEnv,
+      tool: requireTool("oracle_ask"),
+      priceUsd: clampPrice(requireTool("oracle_ask"), undefined, demoEnv.maxPriceUsd),
+      transport: "http",
+    });
+    const demoPayment = buildDemoPaymentPayload({
+      accepts: pr.accepts[0]!,
+      resourceUrl: pr.resource.url,
+    });
+    const paidHeader = Buffer.from(JSON.stringify(demoPayment)).toString("base64");
+
+    const paid = await consultPost(
+      new NextRequest("http://127.0.0.1:3000/api/consult/oracle_ask", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "PAYMENT-SIGNATURE": paidHeader,
+        },
+        body: JSON.stringify({ question: "Why no rank without settlement?" }),
+      }),
+      { params: Promise.resolve({ tool: "oracle_ask" }) },
+    );
+    expect(paid.status).toBe(200);
+    const paidBody = (await paid.json()) as { verdict?: string; receipt?: { mode?: string } };
+    expect(paidBody.verdict).toBeTruthy();
+    expect(paidBody.receipt?.mode).toBe("demo");
+
+    const bad = await consultGet(
+      new NextRequest("http://127.0.0.1:3000/api/consult/oracle_ask", {
+        method: "GET",
+        headers: { "PAYMENT-SIGNATURE": "not-valid-base64!!!" },
+      }),
+      { params: Promise.resolve({ tool: "oracle_ask" }) },
+    );
+    expect(bad.status).toBe(402);
+    const badBody = (await bad.json()) as { error?: string };
+    expect(badBody.error).toBe("INVALID_PAYMENT_SIGNATURE");
+
+    const unknown = await consultGet(
+      new NextRequest("http://127.0.0.1:3000/api/consult/nope"),
+      { params: Promise.resolve({ tool: "nope" }) },
+    );
+    expect(unknown.status).toBe(404);
+
+    const opt = await consultOptions();
+    expect(opt.status).toBe(204);
+  });
+});

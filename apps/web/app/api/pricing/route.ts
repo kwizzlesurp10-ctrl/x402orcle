@@ -3,6 +3,8 @@ import { FREE_TOOLS, PAID_TOOLS, clampPrice, ORACLE_CONNECT_HOWTO } from "@x402o
 import { oracleEnv } from "../../../lib/env";
 
 export const dynamic = "force-dynamic";
+export const preferredRegion = "fra1";
+export const runtime = "nodejs";
 
 export function GET() {
   const env = oracleEnv();

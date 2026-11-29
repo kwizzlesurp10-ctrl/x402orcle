@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
   handleConsult,
+  parsePaymentHeader,
   SERVICE,
   FREE_TOOLS,
   PAID_TOOLS,
@@ -13,6 +15,8 @@ import {
 import { oracleEnv } from "../../lib/env";
 
 export const dynamic = "force-dynamic";
+export const preferredRegion = "fra1";
+export const runtime = "nodejs";
 
 const CORS_HEADERS = {
   "access-control-allow-origin": "*",
@@ -23,10 +27,34 @@ const CORS_HEADERS = {
     "PAYMENT-REQUIRED, PAYMENT-RESPONSE, Payment-Required, Payment-Response, x402-version, mcp-session-id, Mcp-Session-Id, WWW-Authenticate",
 };
 
+function buildMcpHeaders(extra?: Record<string, string | undefined>): Headers {
+  const headers = new Headers();
+  for (const [k, v] of Object.entries(CORS_HEADERS)) {
+    headers.set(k, v);
+  }
+  if (extra) {
+    for (const [k, v] of Object.entries(extra)) {
+      if (v !== undefined) headers.set(k, v);
+    }
+  }
+  return headers;
+}
+
+function wantsEventStream(accept: string): boolean {
+  const lower = accept.toLowerCase();
+  return lower.includes("text/event-stream") && !lower.includes("application/json");
+}
+
 function getEffectiveBase(req: NextRequest, env: ReturnType<typeof oracleEnv>): { baseUrl: string; mcpUrl: string } {
-  const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
-  const proto = req.headers.get("x-forwarded-proto") || (host?.includes("localhost") ? "http" : "https");
-  const baseUrl = host ? `${proto}://${host}` : env.publicBaseUrl;
+  const rawHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
+  const host = rawHost?.split(",")[0]?.trim();
+  const rawProto = req.headers.get("x-forwarded-proto");
+  const proto = rawProto
+    ? rawProto.split(",")[0]!.trim()
+    : host && (host.includes("localhost") || host.startsWith("127.0.0.1"))
+      ? "http"
+      : "https";
+  const baseUrl = (host ? `${proto}://${host}` : env.publicBaseUrl).replace(/\/$/, "");
   return {
     baseUrl,
     mcpUrl: `${baseUrl}/mcp`,
@@ -79,7 +107,7 @@ function mcpToolResult(id: unknown, body: unknown) {
 export function OPTIONS() {
   return new NextResponse(null, {
     status: 204,
-    headers: CORS_HEADERS,
+    headers: buildMcpHeaders(),
   });
 }
 
@@ -113,7 +141,7 @@ export async function GET(req: NextRequest) {
       {
         ...((result.body ?? {}) as Record<string, unknown>),
         catalog: {
-          ...mcpJson(env),
+          ...mcpJson(env, { baseUrl }),
           transport: "streamable-http",
           endpoint: mcpUrl,
           methods_supported: ["initialize", "tools/list", "tools/call", "notifications/initialized"],
@@ -121,57 +149,50 @@ export async function GET(req: NextRequest) {
       },
       {
         status: 402,
-        headers: {
-          ...CORS_HEADERS,
-          ...(paymentRequiredVal
-            ? {
-                "PAYMENT-REQUIRED": paymentRequiredVal,
-                "payment-required": paymentRequiredVal,
-              }
-            : {}),
+        headers: buildMcpHeaders({
           "cache-control": "no-store",
-        },
+          ...(paymentRequiredVal ? { "PAYMENT-REQUIRED": paymentRequiredVal } : {}),
+        }),
       },
     );
   }
 
   // 2. Pure SSE handshake (Accept: text/event-stream without application/json):
-  if (accept.toLowerCase().includes("text/event-stream") && !accept.toLowerCase().includes("application/json")) {
-    return new Response(`event: endpoint\ndata: ${mcpUrl}\n\n`, {
+  if (wantsEventStream(accept)) {
+    return new NextResponse(`event: endpoint\ndata: ${mcpUrl}\n\n`, {
       status: 200,
-      headers: {
+      headers: buildMcpHeaders({
         "content-type": "text/event-stream; charset=utf-8",
         "cache-control": "no-cache, no-transform",
         connection: "keep-alive",
-        ...CORS_HEADERS,
-      },
+        vary: "Accept",
+      }),
     });
   }
 
   // 3. Standard MCP JSON server card (browsers, crawlers, validators, tools/list inspection):
   return NextResponse.json(
     {
-      ...mcpJson(env),
+      ...mcpJson(env, { baseUrl }),
       transport: "streamable-http",
       endpoint: mcpUrl,
       methods_supported: ["initialize", "tools/list", "tools/call", "notifications/initialized"],
       usage:
-        "Send HTTP POST with JSON-RPC 2.0 payload to this endpoint. GET returns this catalog; SSE (text/event-stream) returns endpoint event.",
+        "Send HTTP POST with JSON-RPC 2.0 payload to this endpoint. GET returns this catalog; GET with Accept: text/event-stream (without application/json) returns a fast-closing endpoint event.",
       documentation: `${baseUrl}/llms.txt`,
     },
     {
-      headers: {
+      headers: buildMcpHeaders({
         "cache-control": "public, max-age=3600, stale-while-revalidate=86400",
-        Vary: "Accept",
-        ...CORS_HEADERS,
-      },
+        vary: "Accept",
+      }),
     },
   );
 }
 
 export async function POST(req: NextRequest) {
   const env = oracleEnv();
-  const { baseUrl, mcpUrl } = getEffectiveBase(req, env);
+  const { mcpUrl } = getEffectiveBase(req, env);
   const body = (await req.json().catch(() => ({}))) as {
     jsonrpc?: string;
     id?: unknown;
@@ -199,22 +220,15 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(result.body, {
       status: 402,
-      headers: {
-        ...CORS_HEADERS,
-        ...(paymentRequiredVal
-          ? {
-              "PAYMENT-REQUIRED": paymentRequiredVal,
-              "payment-required": paymentRequiredVal,
-            }
-          : {}),
+      headers: buildMcpHeaders({
         "cache-control": "no-store",
-      },
+        ...(paymentRequiredVal ? { "PAYMENT-REQUIRED": paymentRequiredVal } : {}),
+      }),
     });
   }
 
   const id = body.id ?? null;
-  const sessionId =
-    req.headers.get("mcp-session-id") || req.headers.get("Mcp-Session-Id") || `session-${Date.now()}`;
+  const sessionId = req.headers.get("mcp-session-id") || `session-${randomUUID()}`;
 
   if (body.method === "initialize") {
     return NextResponse.json(
@@ -228,11 +242,7 @@ export async function POST(req: NextRequest) {
         },
       },
       {
-        headers: {
-          ...CORS_HEADERS,
-          "mcp-session-id": sessionId,
-          "Mcp-Session-Id": sessionId,
-        },
+        headers: buildMcpHeaders({ "mcp-session-id": sessionId }),
       },
     );
   }
@@ -240,14 +250,14 @@ export async function POST(req: NextRequest) {
   if (body.method === "ping") {
     return NextResponse.json(
       { jsonrpc: "2.0", id, result: {} },
-      { headers: { ...CORS_HEADERS, "mcp-session-id": sessionId } },
+      { headers: buildMcpHeaders({ "mcp-session-id": sessionId }) },
     );
   }
 
   if (body.method === "notifications/initialized") {
     return new NextResponse(null, {
       status: 202,
-      headers: { ...CORS_HEADERS, "mcp-session-id": sessionId },
+      headers: buildMcpHeaders({ "mcp-session-id": sessionId }),
     });
   }
 
@@ -261,7 +271,7 @@ export async function POST(req: NextRequest) {
         },
       },
       {
-        headers: { ...CORS_HEADERS, "mcp-session-id": sessionId },
+        headers: buildMcpHeaders({ "mcp-session-id": sessionId }),
       },
     );
   }
@@ -270,12 +280,12 @@ export async function POST(req: NextRequest) {
     const name = body.params?.name ?? "";
     if (name === "oracle_health") {
       return NextResponse.json(mcpToolResult(id, mcpHealthBody(env)), {
-        headers: { ...CORS_HEADERS, "mcp-session-id": sessionId },
+        headers: buildMcpHeaders({ "mcp-session-id": sessionId }),
       });
     }
     if (name === "oracle_pricing") {
       return NextResponse.json(mcpToolResult(id, mcpPricingBody(env)), {
-        headers: { ...CORS_HEADERS, "mcp-session-id": sessionId },
+        headers: buildMcpHeaders({ "mcp-session-id": sessionId }),
       });
     }
     if (!getTool(name)) {
@@ -289,22 +299,33 @@ export async function POST(req: NextRequest) {
           },
         },
         {
-          headers: { ...CORS_HEADERS, "mcp-session-id": sessionId },
+          headers: buildMcpHeaders({ "mcp-session-id": sessionId }),
         },
       );
     }
 
-    const paymentSig =
-      body.params?._meta?.["x402/payment"] ??
-      req.headers.get("payment-signature") ??
-      req.headers.get("PAYMENT-SIGNATURE") ??
-      null;
+    const metaPayment = body.params?._meta?.["x402/payment"] ?? null;
+    let payment: unknown | null = metaPayment;
+    let paymentHeaderInvalid = false;
+    if (payment === null) {
+      const rawHeader =
+        req.headers.get("payment-signature") ??
+        req.headers.get("x-payment") ??
+        "";
+      const parsed = parsePaymentHeader(rawHeader);
+      if (parsed.kind === "present") {
+        payment = parsed.payment;
+      } else if (parsed.kind === "invalid") {
+        paymentHeaderInvalid = true;
+      }
+    }
 
     const result = await handleConsult({
       env,
       toolName: name,
       input: body.params?.arguments ?? {},
-      payment: paymentSig,
+      payment,
+      paymentHeaderInvalid,
       transport: "mcp",
     });
 
@@ -324,16 +345,10 @@ export async function POST(req: NextRequest) {
         },
         {
           status: 200,
-          headers: {
-            ...CORS_HEADERS,
+          headers: buildMcpHeaders({
             "mcp-session-id": sessionId,
-            ...(paymentRequiredVal
-              ? {
-                  "PAYMENT-REQUIRED": paymentRequiredVal,
-                  "payment-required": paymentRequiredVal,
-                }
-              : {}),
-          },
+            ...(paymentRequiredVal ? { "PAYMENT-REQUIRED": paymentRequiredVal } : {}),
+          }),
         },
       );
     }
@@ -348,7 +363,7 @@ export async function POST(req: NextRequest) {
         },
       },
       {
-        headers: { ...CORS_HEADERS, "mcp-session-id": sessionId },
+        headers: buildMcpHeaders({ "mcp-session-id": sessionId }),
       },
     );
   }
@@ -360,7 +375,7 @@ export async function POST(req: NextRequest) {
       error: { code: -32601, message: `Unknown method ${body.method}` },
     },
     {
-      headers: { ...CORS_HEADERS, "mcp-session-id": sessionId },
+      headers: buildMcpHeaders({ "mcp-session-id": sessionId }),
     },
   );
 }

@@ -169,6 +169,7 @@ export async function maybeLlmConsult(opts: {
   try {
     const res = await fetch(`${opts.env.llmBaseUrl.replace(/\/$/, "")}/chat/completions`, {
       method: "POST",
+      signal: AbortSignal.timeout(4000),
       headers: {
         authorization: `Bearer ${opts.env.llmApiKey}`,
         "content-type": "application/json",

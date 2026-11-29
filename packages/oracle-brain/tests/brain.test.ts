@@ -1,12 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   loadEnv,
+  DEFAULT_X402_PAY_TO,
+  resolveX402PayTo,
   gatePaidTool,
   fallbackConsult,
+  maybeLlmConsult,
   requireTool,
   buildPaymentRequired,
   encodePaymentRequired,
   wellKnownX402,
+  mcpJson,
   agentCard,
   llmsTxt,
   openApi,
@@ -63,6 +67,13 @@ describe("env", () => {
       PUBLIC_BASE_URL: "https://x402orcle.vercel.app",
     });
     expect(allowed.demoMode).toBe(true);
+  });
+
+  it("defaults unset or whitespace X402_PAY_TO to DEFAULT_X402_PAY_TO", () => {
+    expect(resolveX402PayTo({})).toBe(DEFAULT_X402_PAY_TO);
+    expect(resolveX402PayTo({ X402_PAY_TO: "   " })).toBe(DEFAULT_X402_PAY_TO);
+    const defaulted = loadEnv({ DEMO_MODE: "true" });
+    expect(defaulted.payTo).toBe(DEFAULT_X402_PAY_TO);
   });
 });
 
@@ -260,6 +271,28 @@ describe("discovery surfaces", () => {
       ]),
     );
   });
+
+  it("reconciles mcpJson and OpenAPI /mcp docs with SSE endpoint handshake and baseUrl override", () => {
+    const card = mcpJson(env, { baseUrl: "https://x402orcle.vercel.app" });
+    expect(card.url).toBe("https://x402orcle.vercel.app/mcp");
+    expect(card.streamable_http_note).toContain("text/event-stream");
+    expect(card.streamable_http_note.toLowerCase()).not.toContain("not supported");
+
+    const spec = openApi(env) as {
+      paths: Record<
+        string,
+        {
+          get?: {
+            responses?: Record<string, { content?: Record<string, unknown> }>;
+          };
+        }
+      >;
+    };
+    const mcpGet = spec.paths["/mcp"]?.get;
+    expect(mcpGet?.responses?.["200"]?.content?.["application/json"]).toBeDefined();
+    expect(mcpGet?.responses?.["200"]?.content?.["text/event-stream"]).toBeDefined();
+    expect(mcpGet?.responses?.["405"]).toBeUndefined();
+  });
 });
 
 describe("landing consult copy", () => {
@@ -451,5 +484,147 @@ describe("live facilitator consult", () => {
     const body = res.body as { receipt?: { mode?: string; transaction?: string } };
     expect(body.receipt?.mode).toBe("live");
     expect(body.receipt?.transaction).toBe("0xdead");
+  });
+
+  it("degrades cleanly to 402 on verify timeout/network error and falls back when fallback is set", async () => {
+    const live = loadEnv({
+      X402_PAY_TO: DEFAULT_X402_PAY_TO,
+      PUBLIC_BASE_URL: "https://x402orcle.vercel.app",
+      DEMO_MODE: "false",
+    });
+    const { handleConsult } = await import("../src/index.js");
+
+    const timeoutFetch = (async (_url: string | URL, init?: RequestInit) => {
+      expect(init?.signal).toBeDefined();
+      const err = new Error("The operation timed out");
+      err.name = "TimeoutError";
+      throw err;
+    }) as unknown as typeof fetch;
+
+    const timeoutRes = await handleConsult({
+      env: live,
+      toolName: "oracle_ask",
+      input: { question: "timeout?" },
+      payment: { x402Version: 2 },
+      transport: "http",
+      fetchImpl: timeoutFetch,
+    });
+    expect(timeoutRes.status).toBe(402);
+    expect((timeoutRes.body as { facilitator_error?: string }).facilitator_error).toBe(
+      "FACILITATOR_VERIFY_TIMEOUT",
+    );
+
+    const netFetch = (async () => {
+      throw new TypeError("fetch failed");
+    }) as unknown as typeof fetch;
+    const netRes = await handleConsult({
+      env: live,
+      toolName: "oracle_ask",
+      input: { question: "net?" },
+      payment: { x402Version: 2 },
+      transport: "http",
+      fetchImpl: netFetch,
+    });
+    expect(netRes.status).toBe(402);
+    expect((netRes.body as { facilitator_error?: string }).facilitator_error).toBe(
+      "FACILITATOR_VERIFY_NETWORK_ERROR",
+    );
+
+    const withFallback = loadEnv({
+      X402_PAY_TO: DEFAULT_X402_PAY_TO,
+      PUBLIC_BASE_URL: "https://x402orcle.vercel.app",
+      DEMO_MODE: "false",
+      X402_FACILITATOR_URL: "https://api.cdp.coinbase.com/platform/v2/x402",
+      X402_FACILITATOR_URL_FALLBACK: "https://facilitator.payai.network",
+    });
+    const fallbackOnTimeoutFetch = (async (url: string | URL) => {
+      const u = String(url);
+      if (u.includes("api.cdp.coinbase.com")) {
+        const err = new Error("Timeout");
+        err.name = "TimeoutError";
+        throw err;
+      }
+      if (u.endsWith("/verify")) {
+        return new Response(JSON.stringify({ isValid: true, payer: "0xabc" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({ success: true, payer: "0xabc", transaction: "0xfallback" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+
+    const fbRes = await handleConsult({
+      env: withFallback,
+      toolName: "oracle_ask",
+      input: { question: "fallback?" },
+      payment: { x402Version: 2 },
+      transport: "http",
+      fetchImpl: fallbackOnTimeoutFetch,
+    });
+    expect(fbRes.status).toBe(200);
+    expect((fbRes.body as { receipt?: { transaction?: string } }).receipt?.transaction).toBe("0xfallback");
+  });
+
+  it("degrades cleanly to 402 on settle timeout", async () => {
+    const live = loadEnv({
+      X402_PAY_TO: DEFAULT_X402_PAY_TO,
+      PUBLIC_BASE_URL: "https://x402orcle.vercel.app",
+      DEMO_MODE: "false",
+    });
+    const { handleConsult } = await import("../src/index.js");
+    const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
+      expect(init?.signal).toBeDefined();
+      if (String(url).endsWith("/verify")) {
+        return new Response(JSON.stringify({ isValid: true, payer: "0xabc" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      const err = new Error("Timeout");
+      err.name = "TimeoutError";
+      throw err;
+    }) as unknown as typeof fetch;
+
+    const res = await handleConsult({
+      env: live,
+      toolName: "oracle_ask",
+      input: { question: "settle timeout?" },
+      payment: { x402Version: 2 },
+      transport: "http",
+      fetchImpl,
+    });
+    expect(res.status).toBe(402);
+    expect((res.body as { facilitator_error?: string }).facilitator_error).toBe(
+      "FACILITATOR_SETTLE_TIMEOUT",
+    );
+  });
+
+  it("maybeLlmConsult passes AbortSignal.timeout and falls back on timeout", async () => {
+    const withLlm = loadEnv({
+      X402_PAY_TO: DEFAULT_X402_PAY_TO,
+      DEMO_MODE: "true",
+      ORACLE_LLM_API_KEY: "test-key",
+    });
+    const fetchSpy = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      expect(init?.signal).toBeDefined();
+      const err = new Error("LLM timeout");
+      err.name = "TimeoutError";
+      throw err;
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      const envl = await maybeLlmConsult({
+        tool: requireTool("oracle_ask"),
+        env: withLlm,
+        input: { question: "Why no rank?" },
+      });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(envl.verdict).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

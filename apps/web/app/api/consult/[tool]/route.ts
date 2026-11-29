@@ -8,9 +8,20 @@ import {
 import { oracleEnv } from "../../../../lib/env";
 
 export const dynamic = "force-dynamic";
+export const preferredRegion = "fra1";
+export const runtime = "nodejs";
+
+function toHeaders(raw?: Record<string, string>): Headers | undefined {
+  if (!raw) return undefined;
+  const headers = new Headers();
+  for (const [k, v] of Object.entries(raw)) {
+    headers.set(k, v);
+  }
+  return headers;
+}
 
 function paymentHeaderFrom(req: NextRequest): string {
-  return req.headers.get("payment-signature") || req.headers.get("PAYMENT-SIGNATURE") || "";
+  return req.headers.get("payment-signature") || req.headers.get("x-payment") || "";
 }
 
 async function consult(req: NextRequest, tool: string) {
@@ -31,7 +42,10 @@ async function consult(req: NextRequest, tool: string) {
       payment: null,
       transport: "http",
     });
-    return NextResponse.json(result.body, { status: result.status, headers: result.headers });
+    return NextResponse.json(result.body, {
+      status: result.status,
+      headers: toHeaders(result.headers),
+    });
   }
 
   let input: Record<string, unknown> = {};
@@ -66,7 +80,10 @@ async function consult(req: NextRequest, tool: string) {
     paymentHeaderInvalid: parsed.kind === "invalid",
     transport: "http",
   });
-  return NextResponse.json(result.body, { status: result.status, headers: result.headers });
+  return NextResponse.json(result.body, {
+    status: result.status,
+    headers: toHeaders(result.headers),
+  });
 }
 
 export async function GET(

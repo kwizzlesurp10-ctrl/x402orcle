@@ -24,3 +24,5 @@ jobs:
       - run: pnpm install --frozen-lockfile=false
       - run: pnpm --filter @x402orcle/oracle-brain test
       - run: pnpm --filter @x402orcle/mcp test
+      - run: pnpm --filter @x402orcle/web test
+      - run: pnpm -r --if-present typecheck

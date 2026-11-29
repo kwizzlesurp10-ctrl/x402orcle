@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import express, { type Express, type Request, type Response } from "express";
 import {
   type OracleEnv,
@@ -105,6 +106,23 @@ function mcpToolResult(id: unknown, body: unknown) {
       content: [{ type: "text" as const, text: JSON.stringify(body) }],
     },
   };
+}
+
+const MCP_EXPOSE_HEADERS =
+  "PAYMENT-REQUIRED, PAYMENT-RESPONSE, Payment-Required, Payment-Response, x402-version, mcp-session-id, Mcp-Session-Id, WWW-Authenticate";
+
+function wantsEventStream(accept: string): boolean {
+  const lower = accept.toLowerCase();
+  return lower.includes("text/event-stream") && !lower.includes("application/json");
+}
+
+function mcpBaseUrl(req: Request, env: OracleEnv): string {
+  const fwdHost = req.header("x-forwarded-host")?.split(",")[0]?.trim();
+  if (fwdHost) {
+    const fwdProto = (req.header("x-forwarded-proto") ?? "https").split(",")[0]!.trim();
+    return `${fwdProto}://${fwdHost}`.replace(/\/$/, "");
+  }
+  return env.publicBaseUrl.replace(/\/$/, "");
 }
 
 export function createOracleApp(env: OracleEnv): Express {
@@ -250,14 +268,17 @@ export function createOracleApp(env: OracleEnv): Express {
   });
 
   app.get("/mcp", async (req, res) => {
+    const baseUrl = mcpBaseUrl(req, env);
+    const mcpUrl = `${baseUrl}/mcp`;
     const accept = String(req.header("accept") ?? "");
-    if (accept.toLowerCase().includes("text/event-stream") && !accept.toLowerCase().includes("application/json")) {
+    if (wantsEventStream(accept)) {
       res.writeHead(200, {
         "Content-Type": "text/event-stream; charset=utf-8",
         "Cache-Control": "no-cache, no-transform",
+        Vary: "Accept",
         "Access-Control-Allow-Origin": "*",
       });
-      res.end(`event: endpoint\ndata: ${env.publicBaseUrl}/mcp\n\n`);
+      res.end(`event: endpoint\ndata: ${mcpUrl}\n\n`);
       return;
     }
     if (req.query.probe === "402") {
@@ -267,21 +288,18 @@ export function createOracleApp(env: OracleEnv): Express {
         input: {},
         payment: null,
         transport: "http",
-        resourceUrl: `${env.publicBaseUrl}/mcp`,
+        resourceUrl: mcpUrl,
       });
       if (result.headers) {
         for (const [k, v] of Object.entries(result.headers)) res.setHeader(k, v);
       }
-      res.setHeader(
-        "Access-Control-Expose-Headers",
-        "PAYMENT-REQUIRED, PAYMENT-RESPONSE, Payment-Required, Payment-Response, x402-version",
-      );
+      res.setHeader("Access-Control-Expose-Headers", MCP_EXPOSE_HEADERS);
       res.status(402).json({
         ...((result.body ?? {}) as Record<string, unknown>),
         catalog: {
-          ...mcpJson(env),
+          ...mcpJson(env, { baseUrl }),
           transport: "streamable-http",
-          endpoint: `${env.publicBaseUrl}/mcp`,
+          endpoint: mcpUrl,
           methods_supported: ["initialize", "tools/list", "tools/call", "notifications/initialized"],
         },
       });
@@ -289,17 +307,19 @@ export function createOracleApp(env: OracleEnv): Express {
     }
     res.set({ Vary: "Accept", "cache-control": "public, max-age=3600, stale-while-revalidate=86400" });
     res.json({
-      ...mcpJson(env),
+      ...mcpJson(env, { baseUrl }),
       transport: "streamable-http",
-      endpoint: `${env.publicBaseUrl}/mcp`,
+      endpoint: mcpUrl,
       methods_supported: ["initialize", "tools/list", "tools/call", "notifications/initialized"],
       usage:
-        "Send HTTP POST with JSON-RPC 2.0 payload to this endpoint. GET returns this catalog (not Server-Sent Events).",
-      documentation: `${env.publicBaseUrl}/llms.txt`,
+        "Send HTTP POST with JSON-RPC 2.0 payload to this endpoint. GET returns this catalog; GET with Accept: text/event-stream (without application/json) returns a fast-closing endpoint event.",
+      documentation: `${baseUrl}/llms.txt`,
     });
   });
 
   app.post("/mcp", async (req, res) => {
+    const baseUrl = mcpBaseUrl(req, env);
+    const mcpUrl = `${baseUrl}/mcp`;
     const body = (req.body ?? {}) as {
       jsonrpc?: string;
       id?: unknown;
@@ -308,6 +328,7 @@ export function createOracleApp(env: OracleEnv): Express {
         name?: string;
         arguments?: Record<string, unknown>;
         _meta?: Record<string, unknown>;
+        protocolVersion?: string;
       };
     };
     if (!body.jsonrpc || !body.method) {
@@ -317,25 +338,26 @@ export function createOracleApp(env: OracleEnv): Express {
         input: {},
         payment: null,
         transport: "http",
-        resourceUrl: `${env.publicBaseUrl}/mcp`,
+        resourceUrl: mcpUrl,
       });
       if (result.headers) {
         for (const [k, v] of Object.entries(result.headers)) res.setHeader(k, v);
       }
-      res.setHeader(
-        "Access-Control-Expose-Headers",
-        "PAYMENT-REQUIRED, PAYMENT-RESPONSE, Payment-Required, Payment-Response, x402-version",
-      );
+      res.setHeader("Access-Control-Expose-Headers", MCP_EXPOSE_HEADERS);
       res.status(402).json(result.body);
       return;
     }
     const id = body.id ?? null;
+    const sessionId = req.header("mcp-session-id") || `session-${randomUUID()}`;
+    res.setHeader("mcp-session-id", sessionId);
+    res.setHeader("Access-Control-Expose-Headers", MCP_EXPOSE_HEADERS);
+
     if (body.method === "initialize") {
       res.json({
         jsonrpc: "2.0",
         id,
         result: {
-          protocolVersion: "2025-03-26",
+          protocolVersion: body.params?.protocolVersion || "2025-03-26",
           serverInfo: { name: SERVICE.slug, version: SERVICE.version },
           capabilities: { tools: {} },
         },
@@ -363,7 +385,22 @@ export function createOracleApp(env: OracleEnv): Express {
     if (body.method === "tools/call") {
       const name = body.params?.name ?? "";
       const args = body.params?.arguments ?? {};
-      const payment = body.params?._meta?.["x402/payment"] ?? null;
+      const metaPayment = body.params?._meta?.["x402/payment"] ?? null;
+      let payment: unknown | null = metaPayment;
+      let paymentHeaderInvalid = false;
+      if (payment === null) {
+        const header =
+          (req.header("PAYMENT-SIGNATURE") ||
+            req.header("payment-signature") ||
+            req.header("X-PAYMENT") ||
+            "") as string;
+        const parsed = parsePaymentHeader(header);
+        if (parsed.kind === "present") {
+          payment = parsed.payment;
+        } else if (parsed.kind === "invalid") {
+          paymentHeaderInvalid = true;
+        }
+      }
       if (name === "oracle_health") {
         res.json(mcpToolResult(id, mcpHealthBody(env)));
         return;
@@ -388,16 +425,13 @@ export function createOracleApp(env: OracleEnv): Express {
         toolName: name,
         input: args,
         payment,
+        paymentHeaderInvalid,
         transport: "mcp",
       });
       if (result.status === 402) {
         if (result.headers) {
           for (const [k, v] of Object.entries(result.headers)) res.setHeader(k, v);
         }
-        res.setHeader(
-          "Access-Control-Expose-Headers",
-          "PAYMENT-REQUIRED, PAYMENT-RESPONSE, Payment-Required, Payment-Response, x402-version",
-        );
         res.json({
           jsonrpc: "2.0",
           id,

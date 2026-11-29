@@ -122,14 +122,15 @@ export function wellKnownX402(env: OracleEnv) {
   };
 }
 
-export function mcpJson(env: OracleEnv) {
+export function mcpJson(env: OracleEnv, opts?: { baseUrl?: string }) {
+  const base = (opts?.baseUrl ?? env.publicBaseUrl).replace(/\/$/, "");
   return {
     name: SERVICE.name,
     version: SERVICE.version,
     transport: "streamable-http",
-    url: `${env.publicBaseUrl}/mcp`,
+    url: `${base}/mcp`,
     streamable_http_note:
-      "JSON-RPC runs on HTTP POST. GET with Accept: application/json returns this catalog; SSE (Accept: text/event-stream) is not supported.",
+      "JSON-RPC runs on HTTP POST. GET with Accept: application/json returns this catalog; GET with Accept: text/event-stream (without application/json) emits a fast-closing endpoint event.",
     authentication: {
       type: "x402",
       pay_to: displayPayTo(env),
@@ -626,7 +627,7 @@ export function openApi(env: OracleEnv) {
 
   paths["/mcp"] = {
     get: {
-      summary: "MCP catalog (not SSE); JSON-RPC via POST",
+      summary: "MCP catalog or SSE endpoint handshake; JSON-RPC via POST",
       operationId: "mcp_catalog_get",
       tags: ["mcp"],
       security: [],
@@ -635,18 +636,18 @@ export function openApi(env: OracleEnv) {
           name: "Accept",
           in: "header",
           schema: { type: "string" },
-          description: "application/json returns catalog; text/event-stream returns 405",
+          description:
+            "application/json (or default) returns JSON catalog; text/event-stream (without application/json) returns fast-closing SSE endpoint event",
         },
       ],
       responses: {
         "200": {
-          description: "MCP server catalog",
+          description: "MCP server catalog (application/json) or SSE endpoint event (text/event-stream)",
           headers: { Vary: { schema: { type: "string" }, example: "Accept" } },
-          content: { "application/json": { schema: { type: "object" } } },
-        },
-        "405": {
-          description: "SSE not supported",
-          headers: { Allow: { schema: { type: "string" }, example: "POST, OPTIONS" } },
+          content: {
+            "application/json": { schema: { type: "object" } },
+            "text/event-stream": { schema: { type: "string" } },
+          },
         },
       },
     },

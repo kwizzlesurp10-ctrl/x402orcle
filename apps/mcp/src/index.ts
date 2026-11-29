@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { landingHtml } from "@x402orcle/oracle-brain";
-import { loadEnv } from "@x402orcle/oracle-brain";
+import { landingHtml, loadEnv, resolveX402PayTo } from "@x402orcle/oracle-brain";
 import { createOracleApp } from "./app.js";
 
 function loadDotEnv() {
@@ -31,10 +30,7 @@ loadDotEnv();
 
 const env = loadEnv({
   ...process.env,
-  X402_PAY_TO:
-    process.env.X402_PAY_TO ||
-    process.env.X402_PAY_TO_ADDRESS ||
-    "0x0d25A44f74868eCE53B305C97139CF4B62963410",
+  X402_PAY_TO: resolveX402PayTo(process.env),
   DEMO_MODE: process.env.DEMO_MODE ?? "true",
 });
 

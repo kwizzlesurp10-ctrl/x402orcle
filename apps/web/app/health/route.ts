@@ -3,6 +3,8 @@ import { SERVICE } from "@x402orcle/oracle-brain";
 import { oracleEnv } from "../../lib/env";
 
 export const dynamic = "force-dynamic";
+export const preferredRegion = "fra1";
+export const runtime = "nodejs";
 
 export function GET() {
   const env = oracleEnv();
@@ -13,7 +15,7 @@ export function GET() {
       slug: SERVICE.slug,
       version: SERVICE.version,
       wallet_configured: false,
-      pay_to_configured: true,
+      pay_to_configured: Boolean(env.payTo),
       cdp_auth_configured: Boolean(env.cdpApiKeyId && env.cdpApiKeySecret),
       seller_leak_warning: env.sellerLeakWarning,
       demoMode: env.demoMode,

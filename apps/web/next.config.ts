@@ -18,11 +18,13 @@ const nextConfig: NextConfig = {
           { key: "Access-Control-Allow-Methods", value: "GET, POST, OPTIONS, HEAD" },
           {
             key: "Access-Control-Allow-Headers",
-            value: "Content-Type, Authorization, Payment-Signature, PAYMENT-SIGNATURE, X-Payment, x402-version",
+            value:
+              "Content-Type, Authorization, Payment-Signature, PAYMENT-SIGNATURE, X-Payment, x402-version, mcp-session-id, Mcp-Session-Id, x402-authorization, x-payment-signature",
           },
           {
             key: "Access-Control-Expose-Headers",
-            value: "PAYMENT-REQUIRED, PAYMENT-RESPONSE, Payment-Required, Payment-Response, x402-version",
+            value:
+              "PAYMENT-REQUIRED, PAYMENT-RESPONSE, Payment-Required, Payment-Response, x402-version, mcp-session-id, Mcp-Session-Id, WWW-Authenticate",
           },
           {
             key: "Content-Security-Policy",

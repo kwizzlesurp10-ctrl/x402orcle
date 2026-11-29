@@ -1,4 +1,4 @@
-import { loadEnv, type OracleEnv } from "@x402orcle/oracle-brain";
+import { loadEnv, resolveX402PayTo, type OracleEnv } from "@x402orcle/oracle-brain";
 
 let cached: OracleEnv | null = null;
 
@@ -15,10 +15,7 @@ export function oracleEnv(): OracleEnv {
   if (cached) return cached;
   cached = loadEnv({
     ...process.env,
-    X402_PAY_TO:
-      process.env.X402_PAY_TO ||
-      process.env.X402_PAY_TO_ADDRESS ||
-      "0x0d25A44f74868eCE53B305C97139CF4B62963410",
+    X402_PAY_TO: resolveX402PayTo(process.env),
     DEMO_MODE: process.env.DEMO_MODE ?? "true",
     PUBLIC_BASE_URL: publicBase(),
   });

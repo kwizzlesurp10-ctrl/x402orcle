@@ -77,6 +77,12 @@ function paymentPayload(env: OracleEnv, payment: unknown, requirements: PaymentA
   };
 }
 
+function isAbortOrTimeout(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const name = (err as { name?: unknown }).name;
+  return name === "TimeoutError" || name === "AbortError";
+}
+
 async function verifyAt(opts: {
   env: OracleEnv;
   base: string;
@@ -94,23 +100,40 @@ async function verifyAt(opts: {
       url: verifyUrl,
     }),
   };
-  const verifyRes = await opts.fetchImpl(verifyUrl, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(paymentPayload(opts.env, opts.payment, opts.requirements)),
-  });
-  if (verifyRes.status === 401 || verifyRes.status === 403) {
-    return { ok: false, reason: "FACILITATOR_AUTH_REQUIRED" };
-  }
-  if (!verifyRes.ok) {
-    return { ok: false, reason: `FACILITATOR_VERIFY_${verifyRes.status}` };
-  }
-  const verifyJson = (await verifyRes.json()) as {
+  let verifyRes: Response;
+  let verifyJson: {
     isValid?: boolean;
     payer?: string;
     invalidReason?: string;
     extensions?: Record<string, unknown>;
   };
+  try {
+    verifyRes = await opts.fetchImpl(verifyUrl, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(paymentPayload(opts.env, opts.payment, opts.requirements)),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (verifyRes.status === 401 || verifyRes.status === 403) {
+      return { ok: false, reason: "FACILITATOR_AUTH_REQUIRED" };
+    }
+    if (!verifyRes.ok) {
+      return { ok: false, reason: `FACILITATOR_VERIFY_${verifyRes.status}` };
+    }
+    verifyJson = (await verifyRes.json()) as {
+      isValid?: boolean;
+      payer?: string;
+      invalidReason?: string;
+      extensions?: Record<string, unknown>;
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      reason: isAbortOrTimeout(err)
+        ? "FACILITATOR_VERIFY_TIMEOUT"
+        : "FACILITATOR_VERIFY_NETWORK_ERROR",
+    };
+  }
   // Facilitators may report the Bazaar outcome on verify, settle, or both.
   const bazaarIndexing = bazaarIndexingStatus({
     extensionResponsesHeader: verifyRes.headers?.get?.("EXTENSION-RESPONSES") ?? null,
@@ -144,23 +167,40 @@ async function settleAt(opts: {
       url: settleUrl,
     }),
   };
-  const settleRes = await opts.fetchImpl(settleUrl, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(paymentPayload(opts.env, opts.payment, opts.requirements)),
-  });
-  if (settleRes.status === 401 || settleRes.status === 403) {
-    return { ok: false, reason: "FACILITATOR_AUTH_REQUIRED" };
-  }
-  if (!settleRes.ok) {
-    return { ok: false, reason: `FACILITATOR_SETTLE_${settleRes.status}` };
-  }
-  const settleJson = (await settleRes.json()) as {
+  let settleRes: Response;
+  let settleJson: {
     success?: boolean;
     payer?: string;
     transaction?: string;
     extensions?: Record<string, unknown>;
   };
+  try {
+    settleRes = await opts.fetchImpl(settleUrl, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(paymentPayload(opts.env, opts.payment, opts.requirements)),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (settleRes.status === 401 || settleRes.status === 403) {
+      return { ok: false, reason: "FACILITATOR_AUTH_REQUIRED" };
+    }
+    if (!settleRes.ok) {
+      return { ok: false, reason: `FACILITATOR_SETTLE_${settleRes.status}` };
+    }
+    settleJson = (await settleRes.json()) as {
+      success?: boolean;
+      payer?: string;
+      transaction?: string;
+      extensions?: Record<string, unknown>;
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      reason: isAbortOrTimeout(err)
+        ? "FACILITATOR_SETTLE_TIMEOUT"
+        : "FACILITATOR_SETTLE_NETWORK_ERROR",
+    };
+  }
   const bazaarIndexing = bazaarIndexingStatus({
     extensionResponsesHeader: settleRes.headers?.get?.("EXTENSION-RESPONSES") ?? null,
     responseBody: settleJson,
