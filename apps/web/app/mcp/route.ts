@@ -11,6 +11,8 @@ import {
   ORACLE_CONNECT_HOWTO,
   mcpJson,
   mcpToolDefinitions,
+  allowHeader,
+  methodNotAllowedBody,
 } from "@x402orcle/oracle-brain";
 import { oracleEnv } from "../../lib/env";
 
@@ -157,14 +159,14 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  // 2. Pure SSE handshake (Accept: text/event-stream without application/json):
+  // 2. Pure SSE GET (Accept: text/event-stream without application/json):
+  // Per MCP Streamable HTTP 2025-03-26, stateless servers that do not hold an open GET SSE stream
+  // MUST return 405 Method Not Allowed so StreamableHTTPClientTransport does not spin reconnect loops.
   if (wantsEventStream(accept)) {
-    return new NextResponse(`event: endpoint\ndata: ${mcpUrl}\n\n`, {
-      status: 200,
+    return NextResponse.json(methodNotAllowedBody("POST, OPTIONS"), {
+      status: 405,
       headers: buildMcpHeaders({
-        "content-type": "text/event-stream; charset=utf-8",
-        "cache-control": "no-cache, no-transform",
-        connection: "keep-alive",
+        ...allowHeader("POST, OPTIONS"),
         vary: "Accept",
       }),
     });
@@ -178,7 +180,7 @@ export async function GET(req: NextRequest) {
       endpoint: mcpUrl,
       methods_supported: ["initialize", "tools/list", "tools/call", "notifications/initialized"],
       usage:
-        "Send HTTP POST with JSON-RPC 2.0 payload to this endpoint. GET returns this catalog; GET with Accept: text/event-stream (without application/json) returns a fast-closing endpoint event.",
+        "Send HTTP POST with JSON-RPC 2.0 payload to this endpoint. GET returns this catalog; pure SSE GET (Accept: text/event-stream without application/json) returns 405 Method Not Allowed.",
       documentation: `${baseUrl}/llms.txt`,
     },
     {
@@ -338,7 +340,6 @@ export async function POST(req: NextRequest) {
           id,
           result: {
             isError: true,
-            structuredContent: result.body,
             content: [{ type: "text", text: JSON.stringify(result.body) }],
             _meta: { "x402/payment-required": result.body },
           },
@@ -349,6 +350,22 @@ export async function POST(req: NextRequest) {
             "mcp-session-id": sessionId,
             ...(paymentRequiredVal ? { "PAYMENT-REQUIRED": paymentRequiredVal } : {}),
           }),
+        },
+      );
+    }
+
+    if (result.status >= 400) {
+      return NextResponse.json(
+        {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [{ type: "text", text: JSON.stringify(result.body) }],
+          },
+        },
+        {
+          headers: buildMcpHeaders({ "mcp-session-id": sessionId }),
         },
       );
     }

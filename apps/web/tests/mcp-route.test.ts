@@ -80,20 +80,18 @@ describe("apps/web /mcp route", () => {
       expect(body.endpoint).toBe(`${TEST_ORIGIN}/mcp`);
       expect(body.documentation).toBe(`${TEST_ORIGIN}/llms.txt`);
       expect(body.streamable_http_note).toContain("text/event-stream");
-      expect(body.streamable_http_note.toLowerCase()).not.toContain("not supported");
+      expect(body.streamable_http_note).toContain("405");
       expect(body.usage).toContain("text/event-stream");
-      expect(body.usage).not.toContain("not Server-Sent Events");
+      expect(body.usage).toContain("405");
     }
   });
 
-  it("GET /mcp negotiates SSE vs Streamable HTTP Accept headers cleanly", async () => {
+  it("GET /mcp returns 405 on pure SSE Accept and 200 JSON on dual Accept", async () => {
     const sse = await GET(
       makeReq(`${TEST_ORIGIN}/mcp`, { headers: { accept: "text/event-stream" } }),
     );
-    expect(sse.status).toBe(200);
-    expect(sse.headers.get("content-type")).toContain("text/event-stream");
-    const sseText = await sse.text();
-    expect(sseText).toBe(`event: endpoint\ndata: ${TEST_ORIGIN}/mcp\n\n`);
+    expect(sse.status).toBe(405);
+    expect(sse.headers.get("allow")).toBe("POST, OPTIONS");
 
     const both = await GET(
       makeReq(`${TEST_ORIGIN}/mcp`, {
@@ -185,11 +183,15 @@ describe("apps/web /mcp route", () => {
       const body = (await res.json()) as {
         result: {
           isError: boolean;
+          structuredContent?: unknown;
+          content?: { type: string; text: string }[];
           _meta?: { "x402/payment-required"?: { resource?: { url?: string } } };
         };
       };
       expect(body.result.isError).toBe(true);
+      expect(body.result.structuredContent).toBeUndefined();
       expect(body.result._meta?.["x402/payment-required"]?.resource?.url).toBe(`mcp://tool/${tool.name}`);
+      expect(JSON.parse(body.result.content![0]!.text).x402Version).toBe(2);
     }
   });
 
@@ -261,10 +263,17 @@ describe("apps/web /mcp route", () => {
     expect(badHeader.status).toBe(200);
     assertSingleValidPaymentRequired(badHeader);
     const badBody = (await badHeader.json()) as {
-      result: { isError: boolean; structuredContent: { error?: string } };
+      result: {
+        isError: boolean;
+        structuredContent?: unknown;
+        content: { type: string; text: string }[];
+        _meta?: { "x402/payment-required"?: { error?: string } };
+      };
     };
     expect(badBody.result.isError).toBe(true);
-    expect(badBody.result.structuredContent.error).toBe("INVALID_PAYMENT_SIGNATURE");
+    expect(badBody.result.structuredContent).toBeUndefined();
+    expect(badBody.result._meta?.["x402/payment-required"]?.error).toBe("INVALID_PAYMENT_SIGNATURE");
+    expect(JSON.parse(badBody.result.content[0]!.text).error).toBe("INVALID_PAYMENT_SIGNATURE");
 
     const health = await POST(
       makeReq(`${TEST_ORIGIN}/mcp`, {

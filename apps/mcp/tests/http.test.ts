@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import request from "supertest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { loadEnv } from "@x402orcle/oracle-brain";
 import { createOracleApp } from "../src/app.js";
 
@@ -138,7 +140,7 @@ describe("oracle http", () => {
     expect(nope.body.result.content[0].text).toContain("UNKNOWN_TOOL:nope");
   });
 
-  it("MCP unpaid tool returns PaymentRequired structuredContent, _meta, and PAYMENT-REQUIRED header", async () => {
+  it("MCP unpaid tool omits structuredContent and returns _meta, content, and PAYMENT-REQUIRED header", async () => {
     const ping = await request(app).post("/mcp").send({
       jsonrpc: "2.0",
       id: 0,
@@ -158,8 +160,9 @@ describe("oracle http", () => {
       });
     expect(res.status).toBe(200);
     expect(res.body.result.isError).toBe(true);
-    expect(res.body.result.structuredContent.x402Version).toBe(2);
+    expect(res.body.result.structuredContent).toBeUndefined();
     expect(res.body.result._meta?.["x402/payment-required"]?.x402Version).toBe(2);
+    expect(JSON.parse(res.body.result.content[0].text).x402Version).toBe(2);
     assertSingleValidPaymentRequired(res.headers["payment-required"]);
   });
 
@@ -200,7 +203,9 @@ describe("oracle http", () => {
       });
     expect(invalid.status).toBe(200);
     expect(invalid.body.result.isError).toBe(true);
-    expect(invalid.body.result.structuredContent.error).toBe("INVALID_PAYMENT_SIGNATURE");
+    expect(invalid.body.result.structuredContent).toBeUndefined();
+    expect(invalid.body.result._meta?.["x402/payment-required"]?.error).toBe("INVALID_PAYMENT_SIGNATURE");
+    expect(JSON.parse(invalid.body.result.content[0].text).error).toBe("INVALID_PAYMENT_SIGNATURE");
     assertSingleValidPaymentRequired(invalid.headers["payment-required"]);
   });
 
@@ -265,17 +270,57 @@ describe("oracle http", () => {
     expect(mint.headers.allow).toBe("POST, OPTIONS");
   });
 
-  it("GET /mcp with pure SSE Accept returns 200 and text/event-stream, while Accept: application/json, text/event-stream returns JSON", async () => {
+  it("GET /mcp with pure SSE Accept returns 405 Method Not Allowed, while Accept: application/json, text/event-stream returns JSON", async () => {
     const res = await request(app).get("/mcp").set("Accept", "text/event-stream");
-    expect(res.status).toBe(200);
-    expect(res.headers["content-type"]).toContain("text/event-stream");
-    expect(res.text).toContain("event: endpoint");
-    expect(res.text).toContain(`data: ${env.publicBaseUrl}/mcp`);
+    expect(res.status).toBe(405);
+    expect(res.headers.allow).toBe("POST, OPTIONS");
 
     const dual = await request(app).get("/mcp").set("Accept", "application/json, text/event-stream");
     expect(dual.status).toBe(200);
     expect(dual.headers["content-type"]).toContain("application/json");
     expect(dual.body.transport).toBe("streamable-http");
+  });
+
+  it("real @modelcontextprotocol/sdk StreamableHTTPClientTransport succeeds on free tools and receives x402 challenge on paid tools without -32602 outputSchema errors", async () => {
+    const server = await new Promise<import("node:http").Server>((resolve) => {
+      const s = app.listen(0, "127.0.0.1", () => resolve(s));
+    });
+    try {
+      const addr = server.address() as import("node:net").AddressInfo;
+      const client = new Client({ name: "sdk-probe-test", version: "1.0.0" });
+      const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${addr.port}/mcp`));
+      await client.connect(transport);
+
+      const { tools } = await client.listTools();
+      expect(tools.length).toBeGreaterThanOrEqual(7);
+
+      const health = await client.callTool({ name: "oracle_health", arguments: {} });
+      expect(health.isError).toBeFalsy();
+      expect((health.structuredContent as { ok?: boolean })?.ok).toBe(true);
+
+      const pricing = await client.callTool({ name: "oracle_pricing", arguments: {} });
+      expect(pricing.isError).toBeFalsy();
+      expect(Array.isArray((pricing.structuredContent as { paid?: unknown[] })?.paid)).toBe(true);
+
+      for (const name of [
+        "oracle_ask",
+        "oracle_diagnose_402",
+        "oracle_review_mcp",
+        "oracle_bazaar_rewrite",
+        "complete_oracle_task",
+      ]) {
+        const res = await client.callTool({ name, arguments: {} });
+        expect(res.isError).toBe(true);
+        const challenge = (res._meta as Record<string, { x402Version?: number }> | undefined)?.[
+          "x402/payment-required"
+        ];
+        expect(challenge?.x402Version).toBe(2);
+      }
+
+      await client.close();
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 
   it("malformed PAYMENT-SIGNATURE returns 402 INVALID_PAYMENT_SIGNATURE", async () => {

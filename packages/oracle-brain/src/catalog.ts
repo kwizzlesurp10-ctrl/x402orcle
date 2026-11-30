@@ -128,7 +128,7 @@ export const TOOLS: OracleToolSpec[] = [
         maxPriceUsd: { type: "number", description: "Upper USD price cap enforced on all consults." },
         network: { type: "string", description: "CAIP-2 settlement network (eip155:8453)." },
         payTo: { type: "string", description: "Recipient USDC address on Base." },
-        connect: { type: "object", description: "Instructions for connecting over HTTP 402, MCP, and A2A." },
+        connect: { type: "string", description: "Instructions for connecting over HTTP 402, MCP, and A2A." },
         free: { type: "array", description: "List of free tool descriptors.", items: { type: "object" } },
         paid: { type: "array", description: "List of paid tool descriptors with priceUsd.", items: { type: "object" } },
       },

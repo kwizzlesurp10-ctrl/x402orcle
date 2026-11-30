@@ -130,7 +130,7 @@ export function mcpJson(env: OracleEnv, opts?: { baseUrl?: string }) {
     transport: "streamable-http",
     url: `${base}/mcp`,
     streamable_http_note:
-      "JSON-RPC runs on HTTP POST. GET with Accept: application/json returns this catalog; GET with Accept: text/event-stream (without application/json) emits a fast-closing endpoint event.",
+      "JSON-RPC runs on HTTP POST. GET with Accept: application/json returns this catalog; pure SSE GET (Accept: text/event-stream without application/json) returns 405 Method Not Allowed per MCP Streamable HTTP.",
     authentication: {
       type: "x402",
       pay_to: displayPayTo(env),
@@ -627,7 +627,7 @@ export function openApi(env: OracleEnv) {
 
   paths["/mcp"] = {
     get: {
-      summary: "MCP catalog or SSE endpoint handshake; JSON-RPC via POST",
+      summary: "MCP catalog (JSON); JSON-RPC runs via POST (405 for pure SSE GET)",
       operationId: "mcp_catalog_get",
       tags: ["mcp"],
       security: [],
@@ -637,17 +637,20 @@ export function openApi(env: OracleEnv) {
           in: "header",
           schema: { type: "string" },
           description:
-            "application/json (or default) returns JSON catalog; text/event-stream (without application/json) returns fast-closing SSE endpoint event",
+            "application/json (or default) returns JSON catalog; pure text/event-stream (without application/json) returns 405 Method Not Allowed per MCP Streamable HTTP",
         },
       ],
       responses: {
         "200": {
-          description: "MCP server catalog (application/json) or SSE endpoint event (text/event-stream)",
+          description: "MCP server catalog (application/json)",
           headers: { Vary: { schema: { type: "string" }, example: "Accept" } },
           content: {
             "application/json": { schema: { type: "object" } },
-            "text/event-stream": { schema: { type: "string" } },
           },
+        },
+        "405": {
+          description: "Method Not Allowed for pure text/event-stream GET (stateless Streamable HTTP)",
+          headers: { Allow: { schema: { type: "string" }, example: "POST, OPTIONS" } },
         },
       },
     },

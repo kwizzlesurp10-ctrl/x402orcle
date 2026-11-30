@@ -272,11 +272,11 @@ describe("discovery surfaces", () => {
     );
   });
 
-  it("reconciles mcpJson and OpenAPI /mcp docs with SSE endpoint handshake and baseUrl override", () => {
+  it("reconciles mcpJson and OpenAPI /mcp docs with Streamable HTTP 405 SSE and baseUrl override", () => {
     const card = mcpJson(env, { baseUrl: "https://x402orcle.vercel.app" });
     expect(card.url).toBe("https://x402orcle.vercel.app/mcp");
     expect(card.streamable_http_note).toContain("text/event-stream");
-    expect(card.streamable_http_note.toLowerCase()).not.toContain("not supported");
+    expect(card.streamable_http_note).toContain("405");
 
     const spec = openApi(env) as {
       paths: Record<
@@ -290,8 +290,7 @@ describe("discovery surfaces", () => {
     };
     const mcpGet = spec.paths["/mcp"]?.get;
     expect(mcpGet?.responses?.["200"]?.content?.["application/json"]).toBeDefined();
-    expect(mcpGet?.responses?.["200"]?.content?.["text/event-stream"]).toBeDefined();
-    expect(mcpGet?.responses?.["405"]).toBeUndefined();
+    expect(mcpGet?.responses?.["405"]).toBeDefined();
   });
 });
 

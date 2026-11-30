@@ -272,13 +272,8 @@ export function createOracleApp(env: OracleEnv): Express {
     const mcpUrl = `${baseUrl}/mcp`;
     const accept = String(req.header("accept") ?? "");
     if (wantsEventStream(accept)) {
-      res.writeHead(200, {
-        "Content-Type": "text/event-stream; charset=utf-8",
-        "Cache-Control": "no-cache, no-transform",
-        Vary: "Accept",
-        "Access-Control-Allow-Origin": "*",
-      });
-      res.end(`event: endpoint\ndata: ${mcpUrl}\n\n`);
+      res.set({ ...allowHeader("POST, OPTIONS"), Vary: "Accept", "Access-Control-Allow-Origin": "*" });
+      res.status(405).json(methodNotAllowedBody("POST, OPTIONS"));
       return;
     }
     if (req.query.probe === "402") {
@@ -312,7 +307,7 @@ export function createOracleApp(env: OracleEnv): Express {
       endpoint: mcpUrl,
       methods_supported: ["initialize", "tools/list", "tools/call", "notifications/initialized"],
       usage:
-        "Send HTTP POST with JSON-RPC 2.0 payload to this endpoint. GET returns this catalog; GET with Accept: text/event-stream (without application/json) returns a fast-closing endpoint event.",
+        "Send HTTP POST with JSON-RPC 2.0 payload to this endpoint. GET returns this catalog; pure SSE GET (Accept: text/event-stream without application/json) returns 405 Method Not Allowed.",
       documentation: `${baseUrl}/llms.txt`,
     });
   });
@@ -437,9 +432,19 @@ export function createOracleApp(env: OracleEnv): Express {
           id,
           result: {
             isError: true,
-            structuredContent: result.body,
             content: [{ type: "text", text: JSON.stringify(result.body) }],
             _meta: { "x402/payment-required": result.body },
+          },
+        });
+        return;
+      }
+      if (result.status >= 400) {
+        res.json({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [{ type: "text", text: JSON.stringify(result.body) }],
           },
         });
         return;
