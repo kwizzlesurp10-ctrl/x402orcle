@@ -14,17 +14,50 @@ import {
 } from "../app/api/consult/[tool]/route";
 import { GET as apiHealthGet } from "../app/api/health/route";
 import { GET as rootHealthGet } from "../app/health/route";
+import { GET as serverJsonGet } from "../app/server.json/route";
 
 describe("apps/web /api/consult/[tool] and health routes", () => {
   it("/api/health and /health derive pay_to_configured dynamically and return 200", async () => {
     for (const handler of [apiHealthGet, rootHealthGet]) {
       const res = handler();
       expect(res.status).toBe(200);
-      const body = (await res.json()) as { ok: boolean; pay_to_configured: boolean; wallet_configured: boolean };
+      const body = (await res.json()) as {
+        ok: boolean;
+        version: string;
+        pay_to_configured: boolean;
+        wallet_configured: boolean;
+      };
       expect(body.ok).toBe(true);
+      expect(body.version).toBe("0.2.2");
       expect(body.wallet_configured).toBe(false);
       expect(body.pay_to_configured).toBe(true);
     }
+  });
+
+  it("/server.json returns 200 with version 0.2.2", async () => {
+    const res = serverJsonGet();
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { name: string; version: string };
+    expect(body.name).toBe("io.github.kwizzlesurp10-ctrl/x402orcle");
+    expect(body.version).toBe("0.2.2");
+  });
+
+  it("/api/consult/[tool] uses requested host in resource.url on 402 challenges", async () => {
+    const unpaid = await consultPost(
+      new NextRequest("https://x402orcle.vercel.app/api/consult/oracle_ask", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          host: "x402orcle.vercel.app",
+          "x-forwarded-proto": "https",
+        },
+        body: JSON.stringify({ question: "Host test?" }),
+      }),
+      { params: Promise.resolve({ tool: "oracle_ask" }) },
+    );
+    expect(unpaid.status).toBe(402);
+    const body = (await unpaid.json()) as { resource?: { url?: string } };
+    expect(body.resource?.url).toBe("https://x402orcle.vercel.app/api/consult/oracle_ask");
   });
 
   it("/api/consult/[tool] emits single valid payment-required on unpaid 402 and handles paid/malformed/unknown", async () => {

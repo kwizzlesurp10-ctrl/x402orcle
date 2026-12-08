@@ -48,7 +48,7 @@ export type OracleToolSpec = {
 export const SERVICE = {
   slug: "x402orcle",
   name: "x402 Oracle",
-  version: "0.2.1",
+  version: "0.2.2",
   thesis: "402 is the answer. The Oracle is how you ask.",
 } as const;
 

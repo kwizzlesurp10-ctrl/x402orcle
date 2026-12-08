@@ -33,8 +33,13 @@ describe("oracle http", () => {
   it("health is free and seller-only", async () => {
     const res = await request(app).get("/health");
     expect(res.status).toBe(200);
+    expect(res.body.version).toBe("0.2.2");
     expect(res.body.wallet_configured).toBe(false);
     expect(res.body.pay_to_configured).toBe(true);
+
+    const serverJson = await request(app).get("/server.json");
+    expect(serverJson.status).toBe(200);
+    expect(serverJson.body.version).toBe("0.2.2");
   });
 
   it("unpaid consult is 402 with bazaar", async () => {

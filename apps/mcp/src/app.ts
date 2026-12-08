@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import express, { type Express, type Request, type Response } from "express";
 import {
   type OracleEnv,
@@ -183,6 +184,10 @@ export function createOracleApp(env: OracleEnv): Express {
     res.type("text/plain").send(agentsTxt(env));
   });
   app.get("/openapi.json", (_req, res) => res.json(openApi(env)));
+  const serverManifest = JSON.parse(
+    readFileSync(new URL("../../../server.json", import.meta.url), "utf8"),
+  ) as Record<string, unknown>;
+  app.get("/server.json", (_req, res) => res.json(serverManifest));
   app.get("/jsonld", (_req, res) => res.json(jsonLd(env)));
 
   app.get("/v1/demo/mint-payment", (_req, res) => {

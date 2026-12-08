@@ -24,12 +24,35 @@ function paymentHeaderFrom(req: NextRequest): string {
   return req.headers.get("payment-signature") || req.headers.get("x-payment") || "";
 }
 
+function getEffectiveResourceUrl(req: NextRequest, fallbackBaseUrl: string, httpPath: string): string {
+  const rawHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
+  const host = rawHost?.split(",")[0]?.trim();
+  let baseUrl = fallbackBaseUrl.replace(/\/$/, "");
+  if (host) {
+    const rawProto = req.headers.get("x-forwarded-proto");
+    const proto = rawProto
+      ? rawProto.split(",")[0]!.trim()
+      : host.includes("localhost") || host.startsWith("127.0.0.1")
+        ? "http"
+        : "https";
+    baseUrl = `${proto}://${host}`.replace(/\/$/, "");
+  } else if (req.url) {
+    try {
+      baseUrl = new URL(req.url).origin.replace(/\/$/, "");
+    } catch {
+      // Keep fallbackBaseUrl
+    }
+  }
+  return `${baseUrl}${httpPath}`;
+}
+
 async function consult(req: NextRequest, tool: string) {
   const env = oracleEnv();
   const spec = getTool(tool);
   if (!spec) {
     return NextResponse.json({ code: "UNKNOWN_TOOL", message: `UNKNOWN_TOOL:${tool}` }, { status: 404 });
   }
+  const resourceUrl = getEffectiveResourceUrl(req, env.publicBaseUrl, spec.httpPath);
 
   const paymentHeader = paymentHeaderFrom(req);
   const parsed = parsePaymentHeader(paymentHeader);
@@ -41,6 +64,7 @@ async function consult(req: NextRequest, tool: string) {
       input: {},
       payment: null,
       transport: "http",
+      resourceUrl,
     });
     return NextResponse.json(result.body, {
       status: result.status,
@@ -79,6 +103,7 @@ async function consult(req: NextRequest, tool: string) {
     payment,
     paymentHeaderInvalid: parsed.kind === "invalid",
     transport: "http",
+    resourceUrl,
   });
   return NextResponse.json(result.body, {
     status: result.status,
