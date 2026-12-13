@@ -165,7 +165,7 @@ describe("apps/web /mcp route", () => {
     expect(listBody.result.tools.length).toBeGreaterThanOrEqual(7);
   });
 
-  it("POST /mcp tools/call unpaid emits single valid payment-required and mcp://tool/<name> for all 5 paid tools", async () => {
+  it("POST /mcp tools/call unpaid emits canonical HTTPS /mcp resource for all 5 paid tools", async () => {
     for (const tool of PAID_TOOLS) {
       const res = await POST(
         makeReq(`${TEST_ORIGIN}/mcp`, {
@@ -179,7 +179,10 @@ describe("apps/web /mcp route", () => {
       );
       expect(res.status).toBe(200);
       const decoded = assertSingleValidPaymentRequired(res);
-      expect(decoded.resource?.url).toBe(`mcp://tool/${tool.name}`);
+      // /mcp is served over HTTPS; the challenge must carry a fetchable URL,
+      // not an mcp:// scheme that no validator or CDN can resolve.
+      expect(decoded.resource?.url).toBe(`${TEST_ORIGIN}/mcp`);
+      expect(decoded.resource?.url).toMatch(/^https:\/\//);
       const body = (await res.json()) as {
         result: {
           isError: boolean;
@@ -190,7 +193,7 @@ describe("apps/web /mcp route", () => {
       };
       expect(body.result.isError).toBe(true);
       expect(body.result.structuredContent).toBeUndefined();
-      expect(body.result._meta?.["x402/payment-required"]?.resource?.url).toBe(`mcp://tool/${tool.name}`);
+      expect(body.result._meta?.["x402/payment-required"]?.resource?.url).toBe(`${TEST_ORIGIN}/mcp`);
       expect(JSON.parse(body.result.content![0]!.text).x402Version).toBe(2);
     }
   });

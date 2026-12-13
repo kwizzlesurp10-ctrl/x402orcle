@@ -329,6 +329,9 @@ export async function POST(req: NextRequest) {
       payment,
       paymentHeaderInvalid,
       transport: "mcp",
+      // /mcp is served over HTTPS, so the 402 resource must be the canonical
+      // HTTPS URL — not an mcp:// scheme, which is not fetchable/verifiable.
+      resourceUrl: mcpUrl,
     });
 
     if (result.status === 402) {
