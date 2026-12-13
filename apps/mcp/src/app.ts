@@ -64,7 +64,15 @@ async function runPaid(opts: {
   transport: "http" | "mcp";
   resourceUrl?: string;
 }): Promise<{ status: number; headers?: Record<string, string>; body: unknown }> {
-  return handleConsult(opts);
+  // The streamable-http endpoint is reached over HTTPS at a real URL, so the
+  // 402 resource must be that canonical URL rather than an mcp:// scheme (which
+  // is not fetchable/verifiable by a CDN or indexer).
+  const resourceUrl =
+    opts.resourceUrl ??
+    (opts.transport === "mcp"
+      ? `${CANONICAL_ORIGIN}/mcp`
+      : undefined);
+  return handleConsult({ ...opts, resourceUrl });
 }
 
 function mcpHealthBody(env: OracleEnv) {

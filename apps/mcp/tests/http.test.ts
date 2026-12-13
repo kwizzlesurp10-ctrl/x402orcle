@@ -236,6 +236,28 @@ describe("oracle http", () => {
     expect(getProbe.body.catalog).toBeDefined();
   });
 
+  it("tools/call unpaid 402 uses canonical HTTPS /mcp resource (not mcp://)", async () => {
+    const res = await request(app)
+      .post("/mcp")
+      .set("accept", "application/json, text/event-stream")
+      .send({
+        jsonrpc: "2.0",
+        id: 99,
+        method: "tools/call",
+        params: { name: "oracle_ask", arguments: { question: "unpaid probe" } },
+      });
+    expect(res.status).toBe(200);
+    expect(res.body.result.isError).toBe(true);
+    const header = res.headers["payment-required"];
+    expect(header).toBeTruthy();
+    const decoded = Buffer.from(header as string, "base64").toString("utf8");
+    const parsed = JSON.parse(decoded);
+    // The streamable-http endpoint is reached over HTTPS, so the resource must
+    // be a canonical HTTPS URL — an mcp:// scheme is not fetchable/verifiable.
+    expect(parsed.resource.url).toBe("https://oracle.kwizzlesurp.com/mcp");
+    expect(parsed.resource.url).toMatch(/^https:\/\//);
+  });
+
   it("landing has JSON-LD and thesis", async () => {
     const res = await request(app).get("/");
     expect(res.status).toBe(200);
