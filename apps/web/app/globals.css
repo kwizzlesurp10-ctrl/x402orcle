@@ -136,3 +136,99 @@ footer p:last-child {
 .x402-list-badge a:hover {
   opacity: 1;
 }
+
+/* ---- Challenge decoder + onboarding sections ---- */
+.decoder {
+  margin: 32px 0;
+  padding: 20px;
+  border: 1px solid var(--rule);
+  background: rgba(255, 255, 255, 0.02);
+}
+.decoder h2 {
+  margin: 0 0 8px;
+  font-size: 22px;
+  font-weight: 500;
+}
+.decoder .lede {
+  margin: 0 0 14px;
+  color: var(--vellum-dim);
+  font-size: 14px;
+}
+.decoder code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--brass-bright);
+}
+.field-label {
+  display: block;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--vellum-dim);
+  margin-bottom: 6px;
+}
+.challenge-input {
+  width: 100%;
+  background: var(--basalt);
+  color: var(--vellum);
+  border: 1px solid var(--rule);
+  padding: 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  resize: vertical;
+}
+.decoder-button {
+  margin-top: 10px;
+  background: var(--brass);
+  color: var(--basalt);
+  border: 0;
+  padding: 9px 18px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  cursor: pointer;
+}
+.decoder-button:hover {
+  background: var(--brass-bright);
+}
+.decoder-error {
+  color: #e08a94;
+  font-size: 13px;
+}
+.decoder-grid {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 16px 0 0;
+  font-size: 13px;
+}
+.decoder-grid dt {
+  color: var(--vellum-dim);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.decoder-grid dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  word-break: break-all;
+}
+.decoder-foot {
+  margin: 14px 0 0;
+  font-size: 12px;
+  color: var(--vellum-dim);
+}
+
+section h2 {
+  font-size: 24px;
+  font-weight: 500;
+  margin: 36px 0 10px;
+}
+section p,
+section li {
+  color: var(--vellum-dim);
+  font-size: 14px;
+  line-height: 1.55;
+}
+section ul {
+  padding-left: 18px;
+}

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import { displayPayTo, jsonLd, SERVICE } from "@x402orcle/oracle-brain";
+import { CANONICAL_ORIGIN, displayPayTo, jsonLd, SERVICE } from "@x402orcle/oracle-brain";
 import { oracleEnv } from "../lib/env";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -8,7 +8,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const baseUrl = env.publicBaseUrl;
 
   return {
-    metadataBase: new URL(baseUrl),
+    metadataBase: new URL(CANONICAL_ORIGIN),
     title: {
       default: "x402 Oracle — 402 is the answer | A2A & MCP Wisdom Market",
       template: "%s | x402 Oracle",
@@ -62,7 +62,8 @@ export async function generateMetadata(): Promise<Metadata> {
           { url: "/.well-known/funding.json", title: "Funding & PayTo Manifest" },
         ],
         "application/ld+json": [
-          { url: "/jsonld", title: "Schema.org JSON-LD Structured Graph" },
+          { url: "/.well-known/jsonld", title: "Schema.org JSON-LD Structured Graph" },
+          { url: "/jsonld", title: "Schema.org JSON-LD (alias)" },
         ],
       },
     },
@@ -116,7 +117,7 @@ export async function generateMetadata(): Promise<Metadata> {
       "ai:agents-txt": `${baseUrl}/agents.txt`,
       "ai:openapi": `${baseUrl}/openapi.json`,
       "ai:funding": `${baseUrl}/.well-known/funding.json`,
-      "ai:jsonld": `${baseUrl}/jsonld`,
+      "ai:jsonld": `${CANONICAL_ORIGIN}/.well-known/jsonld`,
     },
   };
 }
@@ -135,7 +136,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="alternate" type="application/json" href="/.well-known/x402" title="x402 Protocol Manifest" />
         <link rel="alternate" type="application/json" href="/.well-known/agent-card.json" title="A2A Agent Card" />
         <link rel="alternate" type="application/json" href="/.well-known/mcp.json" title="MCP Server Manifest" />
-        <link rel="alternate" type="application/ld+json" href="/jsonld" title="Schema.org JSON-LD" />
+        <link rel="alternate" type="application/ld+json" href="/.well-known/jsonld" title="Schema.org JSON-LD" />
+        <link rel="alternate" type="application/ld+json" href="/jsonld" title="Schema.org JSON-LD (alias)" />
         <link rel="service" type="application/json" href="/mcp" title="MCP Streamable HTTP Endpoint" />
         <script
           type="application/ld+json"

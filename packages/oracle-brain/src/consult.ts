@@ -106,12 +106,15 @@ export function fallbackConsult(opts: {
   }
 
   if (toolName === "oracle_review_mcp") {
+    const target = String(opts.input.mcp_url ?? opts.input.deployment_path ?? "/mcp");
+    const liveFetch = Boolean(opts.input.mcp_url);
     return envelope({
       verdict: "require_wrapper_plus_free_health",
       wisdom:
+        `Review target: ${target}${liveFetch ? " (fetched live over the network)" : " (local path, no network fetch)"}. ` +
         "A Bazaar-ready paid MCP server must expose createPaymentWrapper (or equivalent), x402ResourceServer on eip155:8453, declareDiscoveryExtension with toolName, a free health tool, paid consults, and streamable-http at /mcp. Mix free+paid. Seller process must not load EVM_PRIVATE_KEY.",
       implementation_prompt: implPrompt(
-        `Review ${String(opts.input.mcp_url ?? "/mcp")}: add oracle_health + oracle_pricing free; wrap paid handlers with createPaymentWrapper; attach bazaar extensions; keep MAX_PRICE_USD gate; document connect how-to without keys.`,
+        `Review ${target}${liveFetch ? " (live fetch)" : " (local path)"}: add oracle_health + oracle_pricing free; wrap paid handlers with createPaymentWrapper; attach bazaar extensions; keep MAX_PRICE_USD gate; document connect how-to without keys.`,
       ),
       risk: "Vercel SSE sessions + in-memory MCP maps fail across isolates — prefer stateless streamable HTTP or a long-lived MCP process.",
       citations: [CITATIONS.mcp, CITATIONS.bazaarMcp],
@@ -166,10 +169,12 @@ export async function maybeLlmConsult(opts: {
 }): Promise<WisdomEnvelope> {
   const fallback = fallbackConsult(opts);
   if (!opts.env.llmApiKey) return fallback;
+  // Per-tool execution guards: the $3 review and $10 task must never hang.
+  const timeoutMs = toolTimeoutMs(opts.tool.name);
   try {
     const res = await fetch(`${opts.env.llmBaseUrl.replace(/\/$/, "")}/chat/completions`, {
       method: "POST",
-      signal: AbortSignal.timeout(4000),
+      signal: AbortSignal.timeout(timeoutMs),
       headers: {
         authorization: `Bearer ${opts.env.llmApiKey}`,
         "content-type": "application/json",
@@ -201,6 +206,7 @@ export async function maybeLlmConsult(opts: {
       risk?: string;
       citations?: string[];
     };
+    // Parity: never emit a partial envelope. Any missing field falls back.
     return envelope({
       verdict: parsed.verdict || fallback.verdict,
       wisdom: parsed.wisdom || fallback.wisdom,
@@ -212,6 +218,13 @@ export async function maybeLlmConsult(opts: {
   } catch {
     return fallback;
   }
+}
+
+/** Hard execution budget per tool: $10 task <= 12s, $3 review <= 8s, else 4s. */
+export function toolTimeoutMs(toolName: string): number {
+  if (toolName === "complete_oracle_task") return 12_000;
+  if (toolName === "oracle_review_mcp") return 8_000;
+  return 4_000;
 }
 
 export function requireTool(name: string): OracleToolSpec {

@@ -1,6 +1,7 @@
 import { declareDiscoveryExtension } from "@x402/extensions/bazaar";
 import { PAID_TOOLS, type OracleToolSpec } from "./catalog.js";
 import { usdToAtomic, usdcForNetwork, type OracleEnv } from "./env.js";
+import { CANONICAL_ORIGIN, isCanonicalHost } from "./canonical.js";
 import { clampPrice } from "./catalog.js";
 
 export type PaymentAccept = {
@@ -85,6 +86,17 @@ export function buildAccept(env: OracleEnv, priceUsd: number): PaymentAccept {
   };
 }
 
+const LOCAL_DEV_HOST_RE = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|::1)(:\d+)?$/i;
+
+function isLocalDevHost(base: string): boolean {
+  try {
+    const u = new URL(base);
+    return LOCAL_DEV_HOST_RE.test(u.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 export function buildPaymentRequired(opts: {
   env: OracleEnv;
   tool: OracleToolSpec;
@@ -97,7 +109,8 @@ export function buildPaymentRequired(opts: {
     opts.resourceUrl ??
     (transport === "mcp"
       ? `mcp://tool/${opts.tool.name}`
-      : `${opts.env.publicBaseUrl}${opts.tool.httpPath}`);
+      // Default to the canonical origin; env-derived hosts are local-dev only.
+    : `${isLocalDevHost(opts.env.publicBaseUrl) ? opts.env.publicBaseUrl : CANONICAL_ORIGIN}${opts.tool.httpPath}`);
   return {
     x402Version: 2,
     error: "PAYMENT_REQUIRED",
@@ -111,6 +124,31 @@ export function buildPaymentRequired(opts: {
     },
     extensions: bazaarForTool(opts.tool, transport),
   };
+}
+
+/**
+ * Pre-serialized challenge cache: unpaid probes should not re-encode the same
+ * base64 JSON per request. Keyed by (tool, price, canonical resource url, version).
+ * Values are immutable once built; the map is bounded by paid tool count.
+ */
+const challengeCache = new Map<string, string>();
+const CHALLENGE_CACHE_MAX = 512;
+
+export function cachedPaymentRequired(pr: PaymentRequired): string {
+  const key = `${pr.x402Version}|${pr.resource.url}|${pr.accepts[0]?.amount}|${pr.accepts[0]?.network}`;
+  const hit = challengeCache.get(key);
+  if (hit) return hit;
+  const encoded = encodePaymentRequired(pr);
+  if (challengeCache.size >= CHALLENGE_CACHE_MAX) {
+    const oldest = challengeCache.keys().next().value;
+    if (oldest !== undefined) challengeCache.delete(oldest);
+  }
+  challengeCache.set(key, encoded);
+  return encoded;
+}
+
+export function clearChallengeCacheForTests(): void {
+  challengeCache.clear();
 }
 
 export function encodePaymentRequired(pr: PaymentRequired): string {

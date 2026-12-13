@@ -1,5 +1,6 @@
 import { PAID_TOOLS, FREE_TOOLS, SERVICE, clampPrice, landingConsultCopy } from "@x402orcle/oracle-brain";
 import { oracleEnv } from "../lib/env";
+import { ChallengeDecoder } from "../components/ChallengeDecoder";
 
 export default function Page() {
   const env = oracleEnv();
@@ -73,17 +74,74 @@ export default function Page() {
           <p>
             Machine surfaces:{" "}
             <a href="/.well-known/x402" title="x402 Protocol Manifest">/.well-known/x402</a> ·{" "}
+            <a href="/.well-known/agent-card.json" title="A2A Agent Card">/.well-known/agent-card.json</a> ·{" "}
+            <a href="/.well-known/mcp.json" title="MCP Manifest">/.well-known/mcp.json</a> ·{" "}
+            <a href="/.well-known/funding.json" title="Funding Details">/.well-known/funding.json</a> ·{" "}
+            <a href="/.well-known/agents.json" title="Agents Registry">/.well-known/agents.json</a> ·{" "}
+            <a href="/.well-known/jsonld" title="Schema.org JSON-LD">/.well-known/jsonld</a> ·{" "}
             <a href="/llms.txt" title="LLMs.txt Discovery">/llms.txt</a> ·{" "}
             <a href="/llms-full.txt" title="Full LLMs Reference">/llms-full.txt</a> ·{" "}
-            <a href="/.well-known/agent-card.json" title="A2A Agent Card">agent-card</a> ·{" "}
-            <a href="/.well-known/mcp.json" title="MCP Manifest">mcp.json</a> ·{" "}
-            <a href="/.well-known/funding.json" title="Funding Details">funding.json</a> ·{" "}
-            <a href="/openapi.json" title="OpenAPI 3.1 Specification">/openapi.json</a> ·{" "}
-            <a href="/mcp" title="Streamable MCP Gateway">/mcp</a> ·{" "}
             <a href="/agents.txt" title="Agents.txt Permissions">/agents.txt</a> ·{" "}
-            <a href="/jsonld" title="Schema.org JSON-LD Graph">/jsonld</a>
+            <a href="/openapi.json" title="OpenAPI 3.1 Specification">/openapi.json</a> ·{" "}
+            <a href="/mcp" title="Streamable MCP Gateway">/mcp</a>
           </p>
         </nav>
+
+        <ChallengeDecoder />
+
+        <section aria-labelledby="wallet-heading">
+          <h2 id="wallet-heading">MCP Buyer Wallet Setup Guide</h2>
+          <p>
+            Paid tools need an x402-capable <strong>Base USDC signer</strong> — an embedded or
+            hardware wallet holding USDC on Base — not OAuth and not an API key. The Oracle never
+            asks for a private key; your client signs the EIP-3009 authorization and sends it as
+            PAYMENT-SIGNATURE.
+          </p>
+          <ul>
+            <li>
+              <strong>Claude Code:</strong> configure an MCP server pointing at{" "}
+              <code>https://oracle.kwizzlesurp.com/mcp</code> with your x402-capable client signer
+              enabled (Base USDC). Free tools need no auth.
+            </li>
+            <li>
+              <strong>Cursor:</strong> same endpoint; enable the x402 payment option in the MCP
+              integration so the client attaches PAYMENT-SIGNATURE automatically.
+            </li>
+            <li>
+              <strong>VS Code:</strong> register the server in <code>mcp.json</code> and use a
+              client with x402 support; unsupported clients receive a 402 and no tool runs.
+            </li>
+          </ul>
+          <p>
+            Unpaid calls always return HTTP 402 with a base64 <code>PAYMENT-REQUIRED</code> body.
+            Retry after paying with the <code>PAYMENT-SIGNATURE</code> header (or{" "}
+            <code>_meta[&apos;x402/payment&apos;]</code> over MCP).
+          </p>
+        </section>
+
+        <section aria-labelledby="developer-surfaces">
+          <h2 id="developer-surfaces">For Developers: Exact Surfaces</h2>
+          <ul>
+            <li>
+              <strong>Paid MCP + HTTP 402 wisdom market:</strong> five consult SKUs from $0.10 to
+              $10, Base USDC (eip155:8453), CDP facilitator.
+            </li>
+            <li>
+              <strong>Machine manifests:</strong> <code>/.well-known/x402</code>,{" "}
+              <code>/.well-known/mcp.json</code>, <code>/.well-known/agent-card.json</code>,{" "}
+              <code>/.well-known/funding.json</code>, <code>/.well-known/agents.json</code>,{" "}
+              <code>/.well-known/jsonld</code>.
+            </li>
+            <li>
+              <strong>Docs:</strong> <code>/llms.txt</code>, <code>/llms-full.txt</code>,{" "}
+              <code>/agents.txt</code>, <code>/openapi.json</code>.
+            </li>
+            <li>
+              <strong>Wire:</strong> MCP streamable HTTP at <code>/mcp</code>; A2A JSON-RPC at{" "}
+              <code>/a2a</code>.
+            </li>
+          </ul>
+        </section>
 
         <footer>
           <p className="x402-list-badge">

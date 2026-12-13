@@ -24,7 +24,7 @@ export {
 export { gatePaidTool, refuseKeyRequestMessage } from "./policy.js";
 export { envelope, WisdomEnvelopeSchema, type WisdomEnvelope } from "./envelope.js";
 export { ORACLE_SYSTEM_PROMPT, ORACLE_CONNECT_HOWTO } from "./persona.js";
-export { fallbackConsult, maybeLlmConsult, requireTool } from "./consult.js";
+export { fallbackConsult, maybeLlmConsult, toolTimeoutMs, requireTool } from "./consult.js";
 export {
   buildPaymentRequired,
   encodePaymentRequired,
@@ -33,6 +33,8 @@ export {
   buildAccept,
   bazaarForTool,
   paidCatalogRequired,
+  cachedPaymentRequired,
+  clearChallengeCacheForTests,
   type PaymentRequired,
 } from "./challenge.js";
 export {
@@ -68,7 +70,16 @@ export {
   a2aEndpointUrl,
   type A2aTask,
 } from "./a2a.js";
-export { validateConsultInput, isPaidConsultTool } from "./validate-input.js";
+export {
+  validateConsultInput,
+  isPaidConsultTool,
+  preflightConsult,
+  type PreflightResult,
+  CANONICAL_ORIGIN,
+  CANONICAL_REDIRECT_PATHS,
+  isCanonicalHost,
+  canonicalUrl,
+} from "./validate-input.js";
 export { generateCdpJwt, cdpAuthHeaders } from "./cdp-jwt.js";
 export { landingHtml, landingConsultCopy, LANDING_ASK_BODY } from "./landing.js";
 export {

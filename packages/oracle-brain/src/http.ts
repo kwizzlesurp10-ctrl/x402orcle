@@ -2,7 +2,12 @@ import { randomUUID } from "node:crypto";
 import { clampPrice, FREE_TOOLS, PAID_TOOLS, requireTool, SERVICE } from "./catalog.js";
 import { gatePaidTool } from "./policy.js";
 import { maybeLlmConsult } from "./consult.js";
-import { buildPaymentRequired, encodePaymentRequired, type PaymentAccept } from "./challenge.js";
+import {
+  buildPaymentRequired,
+  cachedPaymentRequired,
+  encodePaymentRequired,
+  type PaymentAccept,
+} from "./challenge.js";
 import type { OracleEnv } from "./env.js";
 import { demoVerify } from "./demo-payment.js";
 import { cdpAuthHeaders } from "./cdp-jwt.js";
@@ -357,7 +362,7 @@ function paymentChallengeResult(
   return {
     status: 402,
     headers: {
-      "PAYMENT-REQUIRED": encodePaymentRequired(pr),
+      "PAYMENT-REQUIRED": cachedPaymentRequired(pr),
       "Cache-Control": "no-store",
     },
     body: bodyOverride ? { ...pr, ...bodyOverride } : pr,
@@ -425,19 +430,21 @@ export async function handleConsult(opts: {
     return paymentChallengeResult(pr);
   }
 
+  // Validate BEFORE any payment settlement (and before any LLM spend).
+  const checked = validatePaidInput({ tool, env: opts.env, priceUsd, input: opts.input });
+  if (!("ok" in checked && checked.ok)) {
+    return checked as ConsultResult;
+  }
+
   if (tool.tier === "paid") {
     if (opts.env.demoMode) {
       const v = demoVerify(opts.payment, opts.env.network, opts.env.payTo);
       if (!v.ok) {
         return {
           status: 402,
-          headers: { "PAYMENT-REQUIRED": encodePaymentRequired(pr) },
+          headers: { "PAYMENT-REQUIRED": cachedPaymentRequired(pr) },
           body: pr,
         };
-      }
-      const checked = validatePaidInput({ tool, env: opts.env, priceUsd, input: opts.input });
-      if (!("ok" in checked && checked.ok)) {
-        return checked as ConsultResult;
       }
       const envl = await maybeLlmConsult({
         tool,
@@ -467,7 +474,7 @@ export async function handleConsult(opts: {
     if (!verified.ok) {
       return {
         status: 402,
-        headers: { "PAYMENT-REQUIRED": encodePaymentRequired(pr) },
+        headers: { "PAYMENT-REQUIRED": cachedPaymentRequired(pr) },
         body: {
           ...pr,
           facilitator_error: verified.reason,
@@ -477,11 +484,6 @@ export async function handleConsult(opts: {
               : "Payment did not verify/settle. Do not retry blindly; inspect facilitator_error.",
         },
       };
-    }
-
-    const checked = validatePaidInput({ tool, env: opts.env, priceUsd, input: opts.input });
-    if (!("ok" in checked && checked.ok)) {
-      return checked as ConsultResult;
     }
 
     const settled = await facilitatorSettle({
@@ -504,7 +506,7 @@ export async function handleConsult(opts: {
     if (!settled.ok) {
       return {
         status: 402,
-        headers: { "PAYMENT-REQUIRED": encodePaymentRequired(pr) },
+        headers: { "PAYMENT-REQUIRED": cachedPaymentRequired(pr) },
         body: {
           ...pr,
           facilitator_error: settled.reason,

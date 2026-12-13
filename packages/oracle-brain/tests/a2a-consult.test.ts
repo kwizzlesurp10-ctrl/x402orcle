@@ -62,7 +62,7 @@ describe("consult 402 before validation", () => {
     });
   }
 
-  it("rejects invalid input after payment without settling", async () => {
+  it("rejects invalid input before verify/settle (never charged for bad args)", async () => {
     const verifyCalls: string[] = [];
     const settleCalls: string[] = [];
     const live = loadEnv({
@@ -86,6 +86,7 @@ describe("consult 402 before validation", () => {
       });
     }) as unknown as typeof fetch;
 
+    // Empty input with a presented payment must be rejected BEFORE verify/settle.
     const res = await handleConsult({
       env: live,
       toolName: "oracle_ask",
@@ -95,8 +96,49 @@ describe("consult 402 before validation", () => {
       fetchImpl,
     });
     expect(res.status).toBe(400);
-    expect(verifyCalls.length).toBe(1);
+    expect((res.body as { code?: string }).code).toBe("INVALID_REQUEST");
+    expect(verifyCalls.length).toBe(0);
     expect(settleCalls.length).toBe(0);
+  });
+
+  it("validates malformed bazaar_rewrite input ({}) before verify/settle", async () => {
+    const settleCalls: string[] = [];
+    const live = loadEnv({
+      X402_PAY_TO: "0x0d25A44f74868eCE53B305C97139CF4B62963410",
+      PUBLIC_BASE_URL: "https://x402orcle.vercel.app",
+      DEMO_MODE: "false",
+    });
+    const fetchImpl = (async (url: string | URL) => {
+      const u = String(url);
+      if (u.endsWith("/settle")) settleCalls.push(u);
+      return new Response(JSON.stringify({ success: true, transaction: "0x1" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+
+    const res = await handleConsult({
+      env: live,
+      toolName: "oracle_bazaar_rewrite",
+      input: {},
+      payment: { x402Version: 2 },
+      transport: "http",
+      fetchImpl,
+    });
+    expect(res.status).toBe(400);
+    expect((res.body as { code?: string }).code).toBe("INVALID_REQUEST");
+    expect(settleCalls.length).toBe(0);
+  });
+
+  it("accepts valid bazaar_rewrite input with buyer_phrases only", async () => {
+    const res = await handleConsult({
+      env,
+      toolName: "oracle_bazaar_rewrite",
+      input: { buyer_phrases: ["x402 mcp oracle"] },
+      payment: null,
+      transport: "http",
+    });
+    expect(res.status).toBe(402);
   });
 });
 

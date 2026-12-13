@@ -3,6 +3,7 @@ import { BASE_USDC, usdToAtomic, usdcForNetwork, type OracleEnv } from "./env.js
 import { toChecksumAddress } from "./eip55.js";
 import { ORACLE_CONNECT_HOWTO } from "./persona.js";
 import { paidCatalogRequired } from "./challenge.js";
+import { CANONICAL_ORIGIN } from "./validate-input.js";
 
 /** Checksummed payTo for human-facing manifests; settlement values stay `env.payTo`. */
 export function displayPayTo(env: OracleEnv): string {
@@ -36,6 +37,8 @@ export function apiRouteNotFound(path: string) {
   };
 }
 
+const canonical = (env: OracleEnv): string => CANONICAL_ORIGIN;
+
 export function funding(env: OracleEnv) {
   const payToDisplay = displayPayTo(env);
   return {
@@ -51,17 +54,17 @@ export function funding(env: OracleEnv) {
       protocol: "x402",
       challengeHeader: "PAYMENT-REQUIRED",
       paymentHeader: "PAYMENT-SIGNATURE",
-      catalog: `${env.publicBaseUrl}/.well-known/x402`,
+      catalog: `${canonical(env)}/.well-known/x402`,
     },
     discovery: {
-      agentCard: `${env.publicBaseUrl}/.well-known/agent-card.json`,
-      agentsJson: `${env.publicBaseUrl}/.well-known/agents.json`,
-      x402: `${env.publicBaseUrl}/.well-known/x402`,
-      mcp: `${env.publicBaseUrl}/.well-known/mcp.json`,
-      llmsTxt: `${env.publicBaseUrl}/llms.txt`,
-      llmsFullTxt: `${env.publicBaseUrl}/llms-full.txt`,
-      agentsTxt: `${env.publicBaseUrl}/agents.txt`,
-      openapi: `${env.publicBaseUrl}/openapi.json`,
+      agentCard: `${canonical(env)}/.well-known/agent-card.json`,
+      agentsJson: `${canonical(env)}/.well-known/agents.json`,
+      x402: `${canonical(env)}/.well-known/x402`,
+      mcp: `${canonical(env)}/.well-known/mcp.json`,
+      llmsTxt: `${canonical(env)}/llms.txt`,
+      llmsFullTxt: `${canonical(env)}/llms-full.txt`,
+      agentsTxt: `${canonical(env)}/agents.txt`,
+      openapi: `${canonical(env)}/openapi.json`,
     },
     legal:
       "Payment for delivered consult artifacts or a voluntary tip. Not a token, not equity, not a raise.",
@@ -70,12 +73,15 @@ export function funding(env: OracleEnv) {
 
 export function wellKnownX402(env: OracleEnv) {
   const paid = paidCatalogRequired(env);
+  const base = CANONICAL_ORIGIN;
   return {
-    version: 1,
-    x402_version: 2,
+    // Manifest shape (v1) is separate from the x402 protocol version (v2).
+    manifestVersion: 1,
+    x402Version: 2,
     service: SERVICE.slug,
     name: SERVICE.name,
-    base_url: env.publicBaseUrl,
+    base_url: base,
+    canonical_origin: base,
     networks: [env.network],
     asset: usdcForNetwork(env.network),
     asset_symbol: "USDC",
@@ -85,24 +91,24 @@ export function wellKnownX402(env: OracleEnv) {
     challenge_header: "PAYMENT-REQUIRED",
     receipt_header: "PAYMENT-RESPONSE",
     discovery: {
-      agent_card: `${env.publicBaseUrl}/.well-known/agent-card.json`,
-      agents_json: `${env.publicBaseUrl}/.well-known/agents.json`,
-      mcp_manifest: `${env.publicBaseUrl}/.well-known/mcp.json`,
-      funding: `${env.publicBaseUrl}/.well-known/funding.json`,
-      openapi: `${env.publicBaseUrl}/openapi.json`,
-      llms_txt: `${env.publicBaseUrl}/llms.txt`,
-      llms_full_txt: `${env.publicBaseUrl}/llms-full.txt`,
-      agents_txt: `${env.publicBaseUrl}/agents.txt`,
+      agent_card: `${base}/.well-known/agent-card.json`,
+      agents_json: `${base}/.well-known/agents.json`,
+      mcp_manifest: `${base}/.well-known/mcp.json`,
+      funding: `${base}/.well-known/funding.json`,
+      openapi: `${base}/openapi.json`,
+      llms_txt: `${base}/llms.txt`,
+      llms_full_txt: `${base}/llms-full.txt`,
+      agents_txt: `${base}/agents.txt`,
     },
     mcp: {
-      manifest: `${env.publicBaseUrl}/.well-known/mcp.json`,
-      streamable_http: `${env.publicBaseUrl}/mcp`,
+      manifest: `${base}/.well-known/mcp.json`,
+      streamable_http: `${base}/mcp`,
     },
-    docs: `${env.publicBaseUrl}/llms.txt`,
-    agent_card: `${env.publicBaseUrl}/.well-known/agent-card.json`,
+    docs: `${base}/llms.txt`,
+    agent_card: `${base}/.well-known/agent-card.json`,
     resources: paid.map((p) => p.resource.url),
     resource_details: TOOLS.map((t) => ({
-      url: `${env.publicBaseUrl}${t.httpPath}`,
+      url: `${base}${t.httpPath}`,
       mcp_url: `mcp://tool/${t.name}`,
       method: t.httpMethod,
       tier: t.tier,
@@ -159,6 +165,8 @@ export const A2A_INTERFACE_PROTOCOL_VERSION = "0.3";
 
 export function agentCard(env: OracleEnv) {
   const f = funding(env);
+  // The agent card is served from whatever origin hosts /a2a, so self-link to the
+  // serving base; every cross-surface link inside it (catalog, funding, docs) is canonical.
   const base = env.publicBaseUrl.replace(/\/$/, "");
   const a2aUrl = `${base}/a2a`;
   const asset = usdcForNetwork(env.network);
@@ -193,12 +201,12 @@ export function agentCard(env: OracleEnv) {
     ],
     links: {
       a2a: a2aUrl,
-      x402: catalogUrl,
-      agentCard: `${base}/.well-known/agent-card.json`,
-      mcp: `${base}/mcp`,
-      openapi: `${base}/openapi.json`,
-      llms: `${base}/llms.txt`,
-      pricing: `${base}/api/pricing`,
+      x402: `${CANONICAL_ORIGIN}/.well-known/x402`,
+      agentCard: `${CANONICAL_ORIGIN}/.well-known/agent-card.json`,
+      mcp: `${CANONICAL_ORIGIN}/mcp`,
+      openapi: `${CANONICAL_ORIGIN}/openapi.json`,
+      llms: `${CANONICAL_ORIGIN}/llms.txt`,
+      pricing: `${CANONICAL_ORIGIN}/api/pricing`,
     },
     capabilities: {
       streaming: false,
@@ -318,8 +326,8 @@ export function agentsJson(env: OracleEnv) {
       {
         id: SERVICE.slug,
         name: SERVICE.name,
-        url: env.publicBaseUrl,
-        mcp: `${env.publicBaseUrl}/mcp`,
+        url: canonical(env),
+        mcp: `${canonical(env)}/mcp`,
       },
     ],
     settlement_address: displayPayTo(env),
@@ -338,23 +346,26 @@ export function llmsTxt(env: OracleEnv): string {
     ORACLE_CONNECT_HOWTO,
     "",
     "## Machine Discovery Manifests",
-    `- [x402 Catalog](${env.publicBaseUrl}/.well-known/x402): Machine-readable x402 v2 payment catalog and resource specs`,
-    `- [Agent Card](${env.publicBaseUrl}/.well-known/agent-card.json): Google A2A protocol agent-card manifest`,
-    `- [MCP Server Manifest](${env.publicBaseUrl}/.well-known/mcp.json): Model Context Protocol server definition`,
-    `- [MCP Streamable Endpoint](${env.publicBaseUrl}/mcp): Live MCP streamable-http RPC gateway`,
-    `- [Funding Manifest](${env.publicBaseUrl}/.well-known/funding.json): Canonical payTo receiver address and Base USDC settlement configuration`,
-    `- [OpenAPI 3.1 Spec](${env.publicBaseUrl}/openapi.json): Complete REST OpenAPI 3.1 schema with x-payment-info extensions`,
-    `- [LLMs Full Documentation](${env.publicBaseUrl}/llms-full.txt): Comprehensive schemas, envelope formats, and TypeScript types`,
-    `- [Agents Permissions](${env.publicBaseUrl}/agents.txt): Agent bot crawling permissions and service endpoints`,
+    `- [x402 Catalog](${canonical(env)}/.well-known/x402): Machine-readable x402 v2 payment catalog and resource specs`,
+    `- [Agent Card](${canonical(env)}/.well-known/agent-card.json): Google A2A protocol agent-card manifest`,
+    `- [MCP Server Manifest](${canonical(env)}/.well-known/mcp.json): Model Context Protocol server definition`,
+    `- [MCP Streamable Endpoint](${canonical(env)}/mcp): Live MCP streamable-http RPC gateway`,
+    `- [Funding Manifest](${canonical(env)}/.well-known/funding.json): Canonical payTo receiver address and Base USDC settlement configuration`,
+    `- [OpenAPI 3.1 Spec](${canonical(env)}/openapi.json): Complete REST OpenAPI 3.1 schema with x-payment-info extensions`,
+    `- [LLMs Full Documentation](${canonical(env)}/llms-full.txt): Comprehensive schemas, envelope formats, and TypeScript types`,
+    `- [Agents Permissions](${canonical(env)}/agents.txt): Agent bot crawling permissions and service endpoints`,
     "",
     "## Free Tools (No Payment Required)",
-    ...FREE_TOOLS.map((t) => `- [${t.serviceName}](${env.publicBaseUrl}${t.httpPath}): ${t.description}`),
+    ...FREE_TOOLS.map((t) => `- [${t.serviceName}](${canonical(env)}${t.httpPath}): ${t.description}`),
     "",
     "## Paid Tools (HTTP 402 & MCP with PAYMENT-SIGNATURE)",
     ...PAID_TOOLS.map(
       (t) =>
-        `- [${t.serviceName} ($${clampPrice(t, undefined, env.maxPriceUsd)})](${env.publicBaseUrl}${t.httpPath}): ${t.description} (Method: ${t.httpMethod})`,
+        `- [${t.serviceName} ($${clampPrice(t, undefined, env.maxPriceUsd)})](${canonical(env)}${t.httpPath}): ${t.description} (Method: ${t.httpMethod})`,
     ),
+    "",
+    "## Pre-flight (Free, No Payment)",
+    `- [Validate input](${canonical(env)}/api/preflight/{tool}): Free schema validation for any paid tool. Returns 400 with issues when invalid, 200 with payable:true when valid. Never reads PAYMENT-SIGNATURE and never settles, so it cannot charge. Use it to avoid paying for malformed requests.`,
     "",
     "## Settlement Rules & Guidelines",
     `- Network: ${env.network} (Base Mainnet)`,
@@ -377,14 +388,14 @@ export function llmsFullTxt(env: OracleEnv): string {
     "Clients sign payment authorizations via EIP-712 and attach the PAYMENT-SIGNATURE header to complete the consultation.",
     "",
     "## Machine Discovery Endpoints",
-    `- Catalog: ${env.publicBaseUrl}/.well-known/x402`,
-    `- Agent Card: ${env.publicBaseUrl}/.well-known/agent-card.json`,
-    `- MCP: ${env.publicBaseUrl}/.well-known/mcp.json`,
-    `- Funding: ${env.publicBaseUrl}/.well-known/funding.json`,
-    `- OpenAPI: ${env.publicBaseUrl}/openapi.json`,
-    `- LLMs Minimal: ${env.publicBaseUrl}/llms.txt`,
-    `- Agents: ${env.publicBaseUrl}/agents.txt`,
-    `- MCP RPC Endpoint: ${env.publicBaseUrl}/mcp`,
+    `- Catalog: ${canonical(env)}/.well-known/x402`,
+    `- Agent Card: ${canonical(env)}/.well-known/agent-card.json`,
+    `- MCP: ${canonical(env)}/.well-known/mcp.json`,
+    `- Funding: ${canonical(env)}/.well-known/funding.json`,
+    `- OpenAPI: ${canonical(env)}/openapi.json`,
+    `- LLMs Minimal: ${canonical(env)}/llms.txt`,
+    `- Agents: ${canonical(env)}/agents.txt`,
+    `- MCP RPC Endpoint: ${canonical(env)}/mcp`,
     "",
     "## Payment Parameters",
     `- Facilitator: ${env.facilitatorUrl}`,
@@ -534,6 +545,56 @@ export function openApi(env: OracleEnv) {
       paths[t.httpPath] = existing;
     }
   }
+  // Free pre-flight tier: validates paid-tool input without any payment.
+  // Never reads PAYMENT-SIGNATURE and never settles, so it cannot charge.
+  paths["/api/preflight/{tool}"] = {
+    post: {
+      summary: "Validate a paid consult input for free (no payment, no execution)",
+      operationId: "preflight_consult",
+      tags: ["consult"],
+      security: [],
+      description:
+        "Runs schema validation only. Returns 400 with issues when invalid, 200 with payable:true when valid. " +
+        "Does not read PAYMENT-SIGNATURE and does not settle; callers then pay and retry /api/consult/{tool}.",
+      parameters: [
+        {
+          name: "tool",
+          in: "path",
+          required: true,
+          schema: { type: "string" },
+        },
+      ],
+      requestBody: {
+        required: false,
+        content: { "application/json": { schema: { type: "object" } } },
+      },
+      responses: {
+        "200": {
+          description: "Valid input; payable indicates whether a payment would be required",
+          content: { "application/json": { schema: { type: "object" } } },
+        },
+        "400": {
+          description: "Invalid input (issues array); nothing was charged",
+          content: { "application/json": { schema: { type: "object" } } },
+        },
+        "404": {
+          description: "Unknown tool",
+        },
+      },
+    },
+    get: {
+      summary: "Validate a paid consult input from query params (free)",
+      operationId: "preflight_consult_get",
+      tags: ["consult"],
+      security: [],
+      responses: {
+        "200": { description: "Valid input", content: { "application/json": { schema: { type: "object" } } } },
+        "400": { description: "Invalid input" },
+        "404": { description: "Unknown tool" },
+      },
+    },
+  };
+
   paths["/.well-known/funding.json"] = {
     get: {
       summary: "Canonical payTo and machine cashier manifest",
@@ -705,7 +766,10 @@ export function openApi(env: OracleEnv) {
       responses: { "200": { description: "text/plain" } },
     },
   };
-  paths["/jsonld"] = discoveryGet("Schema.org JSON-LD graph", "jsonld", "discovery");
+  paths["/jsonld"] = discoveryGet("Schema.org JSON-LD graph (application/ld+json)", "jsonld", "discovery");
+  // Canonical JSON-LD graph lives at /.well-known/jsonld; /jsonld is a 308-style alias
+  // documented here but served by the web app route with application/ld+json.
+  paths["/.well-known/jsonld"] = discoveryGet("Schema.org JSON-LD graph at canonical well-known path", "well-known-jsonld", "discovery");
 
   return {
     openapi: "3.1.0",

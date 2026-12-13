@@ -11,6 +11,7 @@ import {
   getTool,
   requireTool,
   parsePaymentHeader,
+  CANONICAL_ORIGIN,
   allowHeader,
   methodNotAllowedBody,
   buildDemoPaymentPayload,
@@ -119,6 +120,10 @@ function wantsEventStream(accept: string): boolean {
 
 function mcpBaseUrl(req: Request, env: OracleEnv): string {
   const fwdHost = req.header("x-forwarded-host")?.split(",")[0]?.trim();
+  const localDev =
+    !!fwdHost && /^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/.test(fwdHost.toLowerCase());
+  // Canonical origin for programmatic clients; local dev keeps the request host.
+  if (fwdHost && !localDev) return CANONICAL_ORIGIN;
   if (fwdHost) {
     const fwdProto = (req.header("x-forwarded-proto") ?? "https").split(",")[0]!.trim();
     return `${fwdProto}://${fwdHost}`.replace(/\/$/, "");

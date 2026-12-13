@@ -42,7 +42,7 @@ describe("apps/web /api/consult/[tool] and health routes", () => {
     expect(body.version).toBe("0.2.2");
   });
 
-  it("/api/consult/[tool] uses requested host in resource.url on 402 challenges", async () => {
+  it("/api/consult/[tool] uses canonical resource.url for non-local hosts on 402 challenges", async () => {
     const unpaid = await consultPost(
       new NextRequest("https://x402orcle.vercel.app/api/consult/oracle_ask", {
         method: "POST",
@@ -57,7 +57,39 @@ describe("apps/web /api/consult/[tool] and health routes", () => {
     );
     expect(unpaid.status).toBe(402);
     const body = (await unpaid.json()) as { resource?: { url?: string } };
-    expect(body.resource?.url).toBe("https://x402orcle.vercel.app/api/consult/oracle_ask");
+    expect(body.resource?.url).toBe("https://oracle.kwizzlesurp.com/api/consult/oracle_ask");
+  });
+
+  it("402 PAYMENT-REQUIRED header carries canonical resource.url", async () => {
+    const unpaid = await consultPost(
+      new NextRequest("https://oracle.kwizzlesurp.com/api/consult/oracle_bazaar_rewrite", {
+        method: "POST",
+        headers: { "content-type": "application/json", host: "oracle.kwizzlesurp.com" },
+        body: JSON.stringify({ buyer_phrases: ["a", "b"] }),
+      }),
+      { params: Promise.resolve({ tool: "oracle_bazaar_rewrite" }) },
+    );
+    expect(unpaid.status).toBe(402);
+    const header = unpaid.headers.get("payment-required") ?? unpaid.headers.get("PAYMENT-REQUIRED");
+    expect(header).toBeTruthy();
+    const decoded = JSON.parse(Buffer.from(header as string, "base64").toString("utf8"));
+    expect(decoded.resource.url).toBe("https://oracle.kwizzlesurp.com/api/consult/oracle_bazaar_rewrite");
+    expect(decoded.accepts[0].network).toBe("eip155:8453");
+    expect(decoded.accepts[0].asset).toBe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
+  });
+
+  it("/api/consult/[tool] keeps request host for local dev on 402 challenges", async () => {
+    const unpaid = await consultPost(
+      new NextRequest("http://127.0.0.1:3000/api/consult/oracle_ask", {
+        method: "POST",
+        headers: { "content-type": "application/json", host: "127.0.0.1:3000" },
+        body: JSON.stringify({ question: "Local test?" }),
+      }),
+      { params: Promise.resolve({ tool: "oracle_ask" }) },
+    );
+    expect(unpaid.status).toBe(402);
+    const body = (await unpaid.json()) as { resource?: { url?: string } };
+    expect(body.resource?.url).toBe("http://127.0.0.1:3000/api/consult/oracle_ask");
   });
 
   it("/api/consult/[tool] emits single valid payment-required on unpaid 402 and handles paid/malformed/unknown", async () => {

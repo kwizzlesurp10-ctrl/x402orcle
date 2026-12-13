@@ -5,7 +5,7 @@ import { oracleEnv } from "../../lib/env";
 export const dynamic = "force-dynamic";
 
 export function GET() {
-  return NextResponse.json(jsonLd(oracleEnv()), {
+  return new Response(JSON.stringify(jsonLd(oracleEnv())), {
     headers: {
       "content-type": "application/ld+json; charset=utf-8",
       "cache-control": "public, max-age=3600, stale-while-revalidate=86400",

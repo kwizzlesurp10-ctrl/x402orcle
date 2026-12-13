@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { clampPrice, requireTool, type OracleToolSpec } from "./catalog.js";
 import { buildPaymentRequired, type PaymentRequired } from "./challenge.js";
+import { CANONICAL_ORIGIN } from "./validate-input.js";
 import type { OracleEnv } from "./env.js";
 import { handleConsult } from "./http.js";
 
@@ -108,6 +109,9 @@ function paymentRequiredTask(opts: {
     tool: opts.tool,
     priceUsd,
     transport: "http",
+    // A2A tasks must advertise the canonical resource URL so buyers and indexers
+    // resolve the same endpoint the HTTP 402 does.
+    resourceUrl: `${CANONICAL_ORIGIN}${opts.tool.httpPath}`,
   });
   return {
     kind: "task",

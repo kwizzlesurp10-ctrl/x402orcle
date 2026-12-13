@@ -4,6 +4,7 @@ import {
   handleConsult,
   isPaidConsultTool,
   parsePaymentHeader,
+  canonicalUrl,
 } from "@x402orcle/oracle-brain";
 import { oracleEnv } from "../../../../lib/env";
 
@@ -25,24 +26,20 @@ function paymentHeaderFrom(req: NextRequest): string {
 }
 
 function getEffectiveResourceUrl(req: NextRequest, fallbackBaseUrl: string, httpPath: string): string {
+  // Canonical origin wins for programmatic resource.url checks; the request host is
+  // only used for local dev (localhost/127.0.0.1) where a redirect would loop.
   const rawHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
   const host = rawHost?.split(",")[0]?.trim();
-  let baseUrl = fallbackBaseUrl.replace(/\/$/, "");
-  if (host) {
-    const rawProto = req.headers.get("x-forwarded-proto");
-    const proto = rawProto
-      ? rawProto.split(",")[0]!.trim()
-      : host.includes("localhost") || host.startsWith("127.0.0.1")
-        ? "http"
-        : "https";
-    baseUrl = `${proto}://${host}`.replace(/\/$/, "");
-  } else if (req.url) {
-    try {
-      baseUrl = new URL(req.url).origin.replace(/\/$/, "");
-    } catch {
-      // Keep fallbackBaseUrl
-    }
-  }
+  const local =
+    !!host && /^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/.test(host.toLowerCase());
+  if (!local) return canonicalUrl(httpPath);
+  const rawProto = req.headers.get("x-forwarded-proto");
+  const proto = rawProto
+    ? rawProto.split(",")[0]!.trim()
+    : host.includes("localhost") || host.startsWith("127.0.0.1")
+      ? "http"
+      : "https";
+  const baseUrl = `${proto}://${host}`.replace(/\/$/, "");
   return `${baseUrl}${httpPath}`;
 }
 
