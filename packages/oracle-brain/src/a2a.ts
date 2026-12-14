@@ -237,10 +237,39 @@ export async function handleA2aJsonRpc(opts: {
     return { status: 200, body: { jsonrpc: "2.0", id, result: task } };
   }
 
+  if (method === "Help" || method === "help" || method === "getCapabilities") {
+    // Method discovery: tell clients exactly which methods exist instead of a
+    // bare -32601. Non-task response (JSON-RPC result, not an A2A task).
+    return {
+      status: 200,
+      body: {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          methods: ["message/send", "SendMessage", "tasks/get", "GetTask", "help", "getCapabilities"],
+          docs: `${opts.env.publicBaseUrl.replace(/\/$/, "")}/a2a (POST JSON-RPC 2.0)`,
+          agentCard: `${opts.env.publicBaseUrl.replace(/\/$/, "")}/.well-known/agent-card.json`,
+          note: "A2A JSON-RPC binding is POST-only; GET /a2a returns 405 with Allow: POST, OPTIONS.",
+        },
+      },
+    };
+  }
+
   if (method !== "SendMessage") {
     return {
       status: 200,
-      body: { jsonrpc: "2.0", id, error: { code: -32601, message: `Method not found: ${opts.body.method}` } },
+      body: {
+        jsonrpc: "2.0",
+        id,
+        error: {
+          code: -32601,
+          message: `Method not found: ${opts.body.method}`,
+          data: {
+            supportedMethods: ["message/send", "SendMessage", "tasks/get", "GetTask", "help", "getCapabilities"],
+            hint: "Call help or getCapabilities for the method list.",
+          },
+        },
+      },
     };
   }
 

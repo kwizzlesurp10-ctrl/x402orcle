@@ -32,11 +32,31 @@ export async function POST(req: NextRequest) {
   });
 }
 
-export function GET() {
-  return NextResponse.json(methodNotAllowedBody("POST, OPTIONS"), {
-    status: 405,
-    headers: { ...allowHeader("POST, OPTIONS"), "access-control-allow-origin": "*" },
-  });
+export function GET(req: NextRequest) {
+  const url = new URL(req.url);
+  // A2A 0.3 JSON-RPC binding is POST-only. Returning a bare 405 makes the
+  // endpoint look broken to discovery tools, so GET /a2a returns the agent
+  // card and method list instead — still no execution of a request.
+  const base = url.origin.replace(/\/$/, "");
+  return NextResponse.json(
+    {
+      service: "x402 Oracle",
+      a2a: {
+        transport: "JSONRPC",
+        binding: "A2A 0.3 JSON-RPC 2.0",
+        endpoint: `${base}/a2a`,
+        method: "POST",
+        methods: ["message/send", "SendMessage", "tasks/get", "GetTask", "help", "getCapabilities"],
+        agentCard: `${base}/.well-known/agent-card.json`,
+        docs: `${base}/llms.txt`,
+      },
+      note: "POST JSON-RPC to /a2a to send a message or get a task. GET /a2a is discovery only.",
+    },
+    {
+      status: 200,
+      headers: { "content-type": "application/json", "access-control-allow-origin": "*", allow: "POST, OPTIONS" },
+    },
+  );
 }
 
 export function OPTIONS() {
