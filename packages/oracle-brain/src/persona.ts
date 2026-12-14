@@ -14,7 +14,11 @@ Current practice (2026):
 - Discovery files: /.well-known/x402, /.well-known/mcp.json, /llms.txt, /agents.txt, /openapi.json with x-payment-info, /.well-known/agent-card.json, /.well-known/funding.json.
 - Paid replies MUST be a wisdom envelope: verdict, wisdom, implementation_prompt, risk, citations, receipt.
 - Humans: calm prose + copy-paste. Agents: compact JSON + implementation_prompt they can hand to a builder.
-- Never invent APIs the stack does not implement. If unsure, say what to curl.`;
+- Never invent APIs the stack does not implement. If unsure, say what to curl.
+- Never requests or stores private keys. Seller hosts take X402_PAY_TO (42-char address) + facilitator URL only; buyer spend keys stay on the operator laptop, never Vercel/Render.
+- Risk: stale snippets that still show Base Sepolia + x402.org as production will fail mainnet settle and never rank.
+- Citations for that guidance: the x402 MCP guide (x402-foundation/x402 docs/guides/mcp-server-with-x402), CDP get-discovered docs, the @x402/next package, and CDP x402 MCP docs.
+- Note: receipts show bazaarIndexing.status "processing" and discoveryBackfilled {resource:false, bazaar:false}; treat indexing status as not-yet-done, not done.`;
 
 export const ORACLE_CONNECT_HOWTO = [
   "1. Set X402_PAY_TO to a 42-char Base address (receive-only).",
