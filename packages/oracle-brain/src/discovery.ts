@@ -673,13 +673,41 @@ export function openApi(env: OracleEnv) {
       },
     },
     get: {
-      summary: "Method not allowed",
-      operationId: "a2a_get_disallowed",
+      summary: "A2A discovery (no execution)",
+      operationId: "a2a_get_discovery",
       tags: ["a2a"],
       security: [],
+      description:
+        "Returns the A2A transport, method list, agent-card and docs pointers. Does not execute a request; POST JSON-RPC to /a2a to send a message or get a task.",
       responses: {
+        "200": {
+          description: "Discovery payload",
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  service: { type: "string" },
+                  a2a: {
+                    type: "object",
+                    properties: {
+                      transport: { type: "string" },
+                      binding: { type: "string" },
+                      endpoint: { type: "string" },
+                      method: { type: "string" },
+                      methods: { type: "array", items: { type: "string" } },
+                      agentCard: { type: "string" },
+                      docs: { type: "string" },
+                    },
+                  },
+                  note: { type: "string" },
+                },
+              },
+            },
+          },
+        },
         "405": {
-          description: "Use POST",
+          description: "Fallback if discovery is disabled",
           headers: { Allow: { schema: { type: "string" }, example: "POST, OPTIONS" } },
         },
       },

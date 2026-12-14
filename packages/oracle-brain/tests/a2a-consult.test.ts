@@ -270,6 +270,14 @@ describe("a2a json-rpc", () => {
     expect(task.status.message.parts[0]?.data?.result?.network).toBe("eip155:8453");
   });
 
+  it("openapi documents GET /a2a as a 200 discovery operation, not a 405-only path", async () => {
+    const { openApi } = await import("../src/index.js");
+    const spec = openApi(env) as { paths: Record<string, { get?: { responses?: Record<string, unknown> } }> };
+    const get = spec.paths["/a2a"]?.get;
+    expect(get, "GET /a2a must be described in the openapi").toBeTruthy();
+    expect(get && get.responses && "200" in get.responses).toBe(true);
+  });
+
   it("agent card points at /a2a with supportedInterfaces", () => {
     const card = agentCard(env);
     expect(card.url).toBe(a2aEndpointUrl(env));
