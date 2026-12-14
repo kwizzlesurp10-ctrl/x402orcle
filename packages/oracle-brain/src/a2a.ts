@@ -249,7 +249,7 @@ export async function handleA2aJsonRpc(opts: {
           methods: ["message/send", "SendMessage", "tasks/get", "GetTask", "help", "getCapabilities"],
           docs: `${opts.env.publicBaseUrl.replace(/\/$/, "")}/a2a (POST JSON-RPC 2.0)`,
           agentCard: `${opts.env.publicBaseUrl.replace(/\/$/, "")}/.well-known/agent-card.json`,
-          note: "A2A JSON-RPC binding is POST-only; GET /a2a returns 405 with Allow: POST, OPTIONS.",
+          note: "A2A JSON-RPC binding is POST-only. GET /a2a returns a 200 discovery payload (no execution); POST JSON-RPC to run a task.",
         },
       },
     };
