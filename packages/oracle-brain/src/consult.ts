@@ -187,6 +187,29 @@ export function fallbackConsult(opts: {
   });
 }
 
+/**
+ * Accept model-supplied citations only when they carry a source and an absolute
+ * http(s) URL; otherwise return null so the caller falls back to the deterministic
+ * per-tool map. Deduplicates by source and drops any entry whose URL is not http(s).
+ */
+export function citationsFromModel(
+  raw: readonly { source?: unknown; url?: unknown }[] | undefined,
+): { source: string; url: string }[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const out: { source: string; url: string }[] = [];
+  const seen = new Set<string>();
+  for (const c of raw) {
+    const source = typeof c?.source === "string" ? c.source.trim() : "";
+    const url = typeof c?.url === "string" ? c.url.trim() : "";
+    if (!source) continue;
+    if (!/^https?:\/\//i.test(url)) continue;
+    if (seen.has(source)) continue;
+    seen.add(source);
+    out.push({ source, url });
+  }
+  return out.length > 0 ? out : null;
+}
+
 export async function maybeLlmConsult(opts: {
   tool: OracleToolSpec;
   env: OracleEnv;
@@ -238,13 +261,9 @@ export async function maybeLlmConsult(opts: {
       wisdom: parsed.wisdom || fallback.wisdom,
       implementation_prompt: parsed.implementation_prompt || fallback.implementation_prompt,
       risk: parsed.risk || fallback.risk,
-      // Never pass through model-supplied string arrays: normalize to typed entries
-      // and drop anything that does not carry a valid url. Parity with the fallback.
-      citations: parsed.citations?.length
-        ? parsed.citations
-            .filter((c): c is { source: string; url: string } => Boolean(c?.source && c?.url))
-            .map((c) => ({ source: c.source, url: c.url }))
-        : fallback.citations,
+      // Authoritative citations: the model's entries only if they are valid,
+      // otherwise the deterministic per-tool map. Never model string arrays.
+      citations: citationsFromModel(parsed.citations) ?? citationsFor(opts.tool.name),
       receipt: opts.receipt,
     });
   } catch {

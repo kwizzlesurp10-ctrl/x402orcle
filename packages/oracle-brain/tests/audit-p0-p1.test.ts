@@ -14,6 +14,9 @@ import {
   CANONICAL_ORIGIN,
   isCanonicalHost,
   CANONICAL_REDIRECT_PATHS,
+  formatCitationsForHuman,
+  attachStructuredCitations,
+  citationsFromModel,
 } from "../src/index.js";
 
 const env = loadEnv({
@@ -80,6 +83,74 @@ describe("output schema parity: full wisdom envelope on every paid tool", () => 
     }
     expect(citationsFor("oracle_ask").map((c) => c.source)).toEqual(["mcp", "bazaar", "next", "bazaarMcp"]);
     expect(citationsFor("oracle_diagnose_402").map((c) => c.source)).toEqual(["validate", "bazaar"]);
+  });
+
+  it("human deterministically renders the exact structured citations (fallback path)", async () => {
+    const tool = requireTool("oracle_ask");
+    const envl = fallbackConsult({ tool, env, input: { question: "ranking question?" } });
+    const block = formatCitationsForHuman(envl.citations);
+    expect(envl.human.endsWith(block)).toBe(true);
+    // Every resolved citation appears in human, in order, with no duplicates.
+    for (const c of envl.citations) {
+      expect(envl.human).toContain(c.source);
+      expect(envl.human).toContain(c.url);
+    }
+    // Count of numbered references equals citation count, no duplicates.
+    const refs = envl.human.match(/^\d+\. /gm) ?? [];
+    expect(refs.length).toBe(envl.citations.length);
+    expect(new Set(envl.citations.map((c) => c.source)).size).toBe(envl.citations.length);
+    // Core answer preserved at the top.
+    expect(envl.human).toContain(envl.verdict);
+  });
+
+  it("human reflects model-provided citations, not stale prose, and strips duplicates", async () => {
+    // Simulate the LLM path with model-supplied citations; fall back when invalid.
+    const good = [
+      { source: "mcp", url: "https://example.com/a" },
+      { source: "bazaar", url: "https://example.com/b" },
+    ];
+    const norm = citationsFromModel(good);
+    expect(norm).toEqual(good);
+    const assembled = attachStructuredCitations("Answer text.\n\nSources:\n- https://stale.example/old\n- https://stale.example/old2", norm!);
+    expect(assembled).toContain("https://example.com/a");
+    expect(assembled).toContain("https://example.com/b");
+    expect(assembled).not.toContain("stale.example");
+    expect(assembled.match(/https:\/\/example\.com\/a/g)?.length).toBe(1);
+    expect(assembled.endsWith(formatCitationsForHuman(norm!))).toBe(true);
+
+    // Invalid model output (strings, missing url, bad scheme, duplicates) -> null -> map.
+    expect(citationsFromModel(["https://example.com/x"] as unknown as never)).toBeNull();
+    expect(citationsFromModel([{ source: "x" }] as never)).toBeNull();
+    expect(citationsFromModel([{ source: "x", url: "javascript:alert(1)" }] as never)).toBeNull();
+    expect(citationsFromModel([{ source: "x", url: "https://a" }, { source: "x", url: "https://b" }] as never)).toEqual([{ source: "x", url: "https://a" }]);
+    expect(citationsFromModel([])).toBeNull();
+  });
+
+  it("attachStructuredCitations does not double-append and preserves the core narrative", () => {
+    const cits = [{ source: "next", url: "https://example.com/n" }];
+    const once = attachStructuredCitations("Risk text.", cits);
+    expect(once).toBe(`Risk text.\n\n${formatCitationsForHuman(cits)}`);
+    const twice = attachStructuredCitations(once, cits);
+    expect(twice).toBe(once);
+    // Narrative without citations still ends with the block.
+    expect(once).toContain("References (1):");
+  });
+
+  it("every paid fallback envelope human ends with its citations block", async () => {
+    for (const name of PAID) {
+      const tool = requireTool(name);
+      const input = name === "oracle_bazaar_rewrite"
+        ? { buyer_phrases: ["x402 mcp oracle"] }
+        : name === "oracle_diagnose_402"
+          ? { challenge_b64_or_json: "eyJ4ND...6Mn0=" }
+          : name === "oracle_review_mcp"
+            ? { deployment_path: "/apps/mcp" }
+            : name === "complete_oracle_task"
+              ? { goal: "ship first paid SKU" }
+              : { question: "ranking question?" };
+      const envl = fallbackConsult({ tool, env, input });
+      expect(envl.human.endsWith(formatCitationsForHuman(envl.citations)), name).toBe(true);
+    }
   });
 
   it("every paid fallback envelope has all six envelope fields", async () => {

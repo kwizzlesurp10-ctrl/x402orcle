@@ -22,9 +22,11 @@ export {
   type ToolJsonSchema,
 } from "./catalog.js";
 export { gatePaidTool, refuseKeyRequestMessage } from "./policy.js";
-export { envelope, WisdomEnvelopeSchema, type WisdomEnvelope } from "./envelope.js";
+export { envelope, WisdomEnvelopeSchema, type WisdomEnvelope,
+  formatCitationsForHuman, attachStructuredCitations, type StructuredCitation } from "./envelope.js";
 export { ORACLE_SYSTEM_PROMPT, ORACLE_CONNECT_HOWTO } from "./persona.js";
-export { fallbackConsult, maybeLlmConsult, toolTimeoutMs, requireTool } from "./consult.js";
+export { fallbackConsult, maybeLlmConsult, toolTimeoutMs, requireTool,
+  citationsFor, citationsFromModel, TOOL_CITATIONS, type Citation, type CitationKey } from "./consult.js";
 export {
   buildPaymentRequired,
   encodePaymentRequired,
