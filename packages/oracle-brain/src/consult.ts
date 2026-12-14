@@ -11,7 +11,33 @@ const CITATIONS = {
   bazaarMcp: "https://docs.cdp.coinbase.com/x402/mcp-server.md",
   next: "https://www.npmjs.com/package/@x402/next",
   validate: "https://docs.cdp.coinbase.com/api-reference/v2/rest-api/x402-facilitator/validate-x402-endpoint",
+} as const;
+
+export type CitationKey = keyof typeof CITATIONS;
+
+/**
+ * Typed, structured citation entries. `source` is a stable key from CITATIONS
+ * (de-duplicable, cacheable, renderable as a label); `url` is the resolved link.
+ * Clients get both so they need not hard-code URLs or trust a bare string array.
+ */
+export type Citation = { source: CitationKey; url: (typeof CITATIONS)[CitationKey] };
+
+/** Maps a tool to its citation set; the single source of truth for citations. */
+export const TOOL_CITATIONS: Record<string, CitationKey[]> = {
+  oracle_ask: ["mcp", "bazaar", "next", "bazaarMcp"],
+  oracle_diagnose_402: ["validate", "bazaar"],
+  oracle_review_mcp: ["mcp", "bazaarMcp"],
+  oracle_bazaar_rewrite: ["search", "bazaar"],
+  complete_oracle_task: ["bazaar", "validate"],
 };
+
+export function citationsFor(toolName: string): Citation[] {
+  const keys = TOOL_CITATIONS[toolName] ?? [];
+  const seen = new Set<CitationKey>();
+  return keys
+    .filter((k) => (seen.has(k) ? false : (seen.add(k), true)))
+    .map((k) => ({ source: k, url: CITATIONS[k] }));
+}
 
 function implPrompt(body: string): string {
   return [
@@ -68,7 +94,7 @@ export function fallbackConsult(opts: {
         `Fix the 402 on ${String(opts.input.resource_url ?? "the paid route")}: emit PAYMENT-REQUIRED as base64 JSON; include declareDiscoveryExtension; resource.url must be the public HTTPS path; do not settle until CDP validate returns valid=true and simulation.outcome=accepted.`,
       ),
       risk: "Indexing a malformed challenge wastes facilitator quota; resettling frozen catalog copy burns USDC.",
-      citations: [CITATIONS.validate, CITATIONS.bazaar],
+      citations: citationsFor("oracle_diagnose_402"),
       receipt: opts.receipt,
     });
   }
@@ -94,7 +120,7 @@ export function fallbackConsult(opts: {
         `Set bazaar serviceName to "${serviceName}", description to ${JSON.stringify(description)}, tags ${JSON.stringify(tags)}. Bust challenge cache fingerprint. Do not resettle the old URL hoping copy flips.`,
       ),
       risk: "Price filters hide SKUs above maxUsdPrice. Keep a ≤$0.15 oracle_ask path for agent discovery.",
-      citations: [CITATIONS.search, CITATIONS.bazaar],
+      citations: citationsFor("oracle_bazaar_rewrite"),
       receipt: opts.receipt,
       agent: {
         serviceName,
@@ -117,7 +143,7 @@ export function fallbackConsult(opts: {
         `Review ${target}${liveFetch ? " (live fetch)" : " (local path)"}: add oracle_health + oracle_pricing free; wrap paid handlers with createPaymentWrapper; attach bazaar extensions; keep MAX_PRICE_USD gate; document connect how-to without keys.`,
       ),
       risk: "Vercel SSE sessions + in-memory MCP maps fail across isolates — prefer stateless streamable HTTP or a long-lived MCP process.",
-      citations: [CITATIONS.mcp, CITATIONS.bazaarMcp],
+      citations: citationsFor("oracle_review_mcp"),
       receipt: opts.receipt,
     });
   }
@@ -134,7 +160,7 @@ export function fallbackConsult(opts: {
           "\nDeliver typed diffs, Playwright checks for 402 + llms.txt + JSON-LD, and do not hard-code keys.",
       ),
       risk: "Operator self-settles are not external revenue. Score sales_external separately.",
-      citations: [CITATIONS.bazaar, CITATIONS.validate],
+      citations: citationsFor("complete_oracle_task"),
       receipt: opts.receipt,
     });
   }
@@ -156,7 +182,7 @@ export function fallbackConsult(opts: {
       String(opts.input.question ?? opts.input.goal ?? "Answer the agent's x402 question with exact typed diffs and no leaked keys."),
     ),
     risk: "Stale snippets that still show Base Sepolia + x402.org as production will fail mainnet settle and never rank.",
-    citations: [CITATIONS.mcp, CITATIONS.bazaar, CITATIONS.next, CITATIONS.bazaarMcp],
+    citations: citationsFor("oracle_ask"),
     receipt: opts.receipt,
   });
 }
@@ -186,7 +212,7 @@ export async function maybeLlmConsult(opts: {
           { role: "system", content: ORACLE_SYSTEM_PROMPT },
           {
             role: "user",
-            content: `Tool=${opts.tool.name}\nInput=${JSON.stringify(opts.input)}\nReturn JSON {verdict,wisdom,implementation_prompt,risk,citations:string[]}`,
+            content: `Tool=${opts.tool.name}\nInput=${JSON.stringify(opts.input)}\nReturn JSON {verdict,wisdom,implementation_prompt,risk,citations:[{source,url}]}. citations must be objects, not strings; source is a short key like mcp|bazaar|next|bazaarMcp|search|validate. If you do not know a real URL, omit it rather than invent one. Use citationsFor("<tool>") content as the expected set.`
           },
         ],
       }),
@@ -204,7 +230,7 @@ export async function maybeLlmConsult(opts: {
       wisdom?: string;
       implementation_prompt?: string;
       risk?: string;
-      citations?: string[];
+      citations?: { source?: string; url?: string }[];
     };
     // Parity: never emit a partial envelope. Any missing field falls back.
     return envelope({
@@ -212,7 +238,13 @@ export async function maybeLlmConsult(opts: {
       wisdom: parsed.wisdom || fallback.wisdom,
       implementation_prompt: parsed.implementation_prompt || fallback.implementation_prompt,
       risk: parsed.risk || fallback.risk,
-      citations: parsed.citations?.length ? parsed.citations : fallback.citations,
+      // Never pass through model-supplied string arrays: normalize to typed entries
+      // and drop anything that does not carry a valid url. Parity with the fallback.
+      citations: parsed.citations?.length
+        ? parsed.citations
+            .filter((c): c is { source: string; url: string } => Boolean(c?.source && c?.url))
+            .map((c) => ({ source: c.source, url: c.url }))
+        : fallback.citations,
       receipt: opts.receipt,
     });
   } catch {

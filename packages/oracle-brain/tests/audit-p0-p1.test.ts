@@ -63,6 +63,25 @@ describe("output schema parity: full wisdom envelope on every paid tool", () => 
     expect(envl.citations.length).toBeGreaterThan(0);
   });
 
+  it("citations are structured objects with source+url and match the per-tool map", async () => {
+    const { citationsFor, TOOL_CITATIONS } = await import("../src/consult.js");
+    expect(Object.keys(TOOL_CITATIONS).sort()).toEqual(
+      ["oracle_ask", "oracle_diagnose_402", "oracle_review_mcp", "oracle_bazaar_rewrite", "complete_oracle_task"].sort(),
+    );
+    for (const name of Object.keys(TOOL_CITATIONS)) {
+      const list = citationsFor(name);
+      expect(list.length).toBeGreaterThan(0);
+      for (const c of list) {
+        expect(typeof c.source).toBe("string");
+        expect(c.source.length).toBeGreaterThan(0);
+        expect(c.url).toMatch(/^https:\/\//);
+      }
+      expect(new Set(list.map((c) => c.source)).size).toBe(list.length);
+    }
+    expect(citationsFor("oracle_ask").map((c) => c.source)).toEqual(["mcp", "bazaar", "next", "bazaarMcp"]);
+    expect(citationsFor("oracle_diagnose_402").map((c) => c.source)).toEqual(["validate", "bazaar"]);
+  });
+
   it("every paid fallback envelope has all six envelope fields", async () => {
     const { fallbackConsult } = await import("../src/index.js");
     for (const name of PAID) {

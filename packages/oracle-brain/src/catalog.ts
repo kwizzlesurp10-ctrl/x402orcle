@@ -174,7 +174,7 @@ export const TOOLS: OracleToolSpec[] = [
     serviceName: "Oracle Ask",
     tags: ["x402", "mcp", "a2a", "bazaar", "oracle"],
     description:
-      "Ask a general architectural or ranking question about x402 micropayments, MCP monetization, A2A agent cards, or CDP Bazaar discovery ($0.10 USDC on Base). Returns a full structured answer: verdict, analysis, a copy-paste implementation plan, risk notes, documentation links, and a settlement receipt. Unpaid calls return the 402 challenge envelope (isError: true); retry with _meta['x402/payment'] after paying. Read-only: no outbound fetch, no keys. LLM turnaround: 1-4 s; rate limit: ~15 calls/min per payer. Use oracle_diagnose_402 instead to inspect a raw PAYMENT-REQUIRED header.",
+      "Ask a general architectural or ranking question about x402 micropayments, MCP monetization, A2A agent cards, or CDP Bazaar discovery ($0.10 USDC on Base). Returns a full structured answer: verdict, analysis, a copy-paste implementation plan, risk notes, structured citations [{source,url}], and a settlement receipt. Unpaid calls return the 402 challenge envelope (isError: true); retry with _meta['x402/payment'] after paying. Read-only: no outbound fetch, no keys. LLM turnaround: 1-4 s; rate limit: ~15 calls/min per payer. Use oracle_diagnose_402 instead to inspect a raw PAYMENT-REQUIRED header.",
     inputSchema: {
       type: "object",
       properties: {
@@ -200,7 +200,15 @@ export const TOOLS: OracleToolSpec[] = [
         wisdom: { type: "string", description: "Concise domain guidance grounded in x402/Bazaar production rules." },
         implementation_prompt: { type: "string", description: "Ready-to-run SYSTEM/USER developer prompt to apply the fix." },
         risk: { type: "string", description: "Primary operational or financial failure mode to avoid." },
-        citations: { type: "array", description: "Authoritative documentation URLs.", items: { type: "string" } },
+        citations: {
+          type: "array",
+          description: "Structured documentation entries: {source, url}. Source is a stable key (mcp|bazaar|next|bazaarMcp|search|validate).",
+          items: {
+            type: "object",
+            description:
+              "One structured citation: object with source (stable key) and url (resolved link). The narrow catalog type here only allows scalar items, so clients must rely on the runtime envelope schema.",
+          },
+        },
         receipt: {
           type: "object",
           description: "Verified x402 or demo settlement receipt (tool, priceUsd, network, payTo, mode, paidAt, optional settlementId/transaction/payer/bazaarIndexing).",

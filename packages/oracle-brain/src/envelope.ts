@@ -5,7 +5,7 @@ export const WisdomEnvelopeSchema = z.object({
   wisdom: z.string().min(1),
   implementation_prompt: z.string().min(1),
   risk: z.string().min(1),
-  citations: z.array(z.string()),
+  citations: z.array(z.object({ source: z.string().min(1), url: z.string().url() })),
   receipt: z
     .object({
       tool: z.string(),
