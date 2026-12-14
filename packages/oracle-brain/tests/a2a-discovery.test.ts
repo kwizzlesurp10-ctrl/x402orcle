@@ -51,6 +51,48 @@ describe("a2a method discovery", () => {
     expect(getA2aTask("does-not-exist")).toBeUndefined();
   });
 
+  it("dispatches known methods case-insensitively", async () => {
+    const sendVariants = ["message/send", "SendMessage", "sendmessage", "SENDMESSAGE", "Message/Send"];
+    for (const method of sendVariants) {
+      const res = await handleA2aJsonRpc({
+        env,
+        body: {
+          jsonrpc: "2.0",
+          id: 70,
+          method,
+          params: { message: { role: "user", parts: [], metadata: { skillId: "oracle_health" } } },
+        },
+      });
+      const payload = res.body as { result?: { status: { state: string } }; error?: { code: number } };
+      expect(payload.result?.status?.state, method).toBe("completed");
+      expect(payload.error).toBeUndefined();
+    }
+
+    const getVariants = ["tasks/get", "GetTask", "gettask", "GETTASK", "Tasks/Get"];
+    for (const method of getVariants) {
+      const sent = await handleA2aJsonRpc({
+        env,
+        body: {
+          jsonrpc: "2.0",
+          id: 71,
+          method: "message/send",
+          params: { message: { role: "user", parts: [], metadata: { skillId: "oracle_health" } } },
+        },
+      });
+      const taskId = (sent.body as { result: { id: string } }).result.id;
+      const got = await handleA2aJsonRpc({ env, body: { jsonrpc: "2.0", id: 72, method, params: { id: taskId } } });
+      expect((got.body as { result?: { id: string } }).result?.id, method).toBe(taskId);
+    }
+  });
+
+  it("still returns -32601 for genuinely unknown methods", async () => {
+    for (const method of ["ping", "tasks_cancel", "message/ping", "GetTASKX"]) {
+      const res = await handleA2aJsonRpc({ env, body: { jsonrpc: "2.0", id: 73, method } });
+      const payload = res.body as { error?: { code: number } };
+      expect(payload.error?.code, method).toBe(-32601);
+    }
+  });
+
   it("canonical and aliased method names still route", async () => {
     for (const method of ["message/send", "SendMessage"]) {
       const res = await handleA2aJsonRpc({

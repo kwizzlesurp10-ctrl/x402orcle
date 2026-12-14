@@ -49,12 +49,24 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
+/** Methods we serve, keyed by lowercase for case-insensitive dispatch. */
+const A2A_METHODS: Record<string, string> = {
+  "message/send": "SendMessage",
+  sendmessage: "SendMessage",
+  "tasks/get": "GetTask",
+  gettask: "GetTask",
+  help: "help",
+  getcapabilities: "getCapabilities",
+};
+
 function normalizeMethod(method: string | undefined): string {
   if (!method) return "";
   const m = method.trim();
-  if (m === "message/send" || m === "SendMessage") return "SendMessage";
-  if (m === "tasks/get" || m === "GetTask") return "GetTask";
-  return m;
+  // A2A/JSON-RPC method names are case-sensitive by spec, but clients vary in
+  // casing (GetTASK, Sendmessage, Tasks/Get). Accept the known names ignoring
+  // case, and map to our canonical handler name. Unknown methods still 40601.
+  const canonical = A2A_METHODS[m.toLowerCase()];
+  return canonical ?? m;
 }
 
 function extractSkillInput(message: A2aMessage): { skillId: string; input: Record<string, unknown> } {
