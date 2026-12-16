@@ -44,8 +44,14 @@ The local agentcash wallet is the intended payer. Fund it, then run the script:
   # 1. fund 0xb22f7390Dba812809AFe81dB84Df6f5014Ef93F5 on Base with >= $0.10 USDC:
   #    https://agentcash.dev/deposit/0xb22f7390Dba812809AFe81dB84Df6f5014Ef93F5?network=base
   # 2. verify balance: npx agentcash@latest balance
-  # 3. send the one $0.10 seed payment (pre-flights the balance, refuses if unfunded):
+  # 3. send the one $0.10 seed payment (pre-flights the agentcash SIGNER's balance and
+#    refuses to spend if it is under 0.10 USDC):
   bash scripts/seed_settle.sh
+#
+# The signer is the agentcash wallet (~/.agentcash/wallet.json). To use a different
+# funded wallet, point AGENTCASH_WALLET at a wallet file holding that key, or fund the
+# default burner. PAYER_ADDRESS is informational only; if it differs from the signer the
+# script warns and still checks the signer.
   # 4. re-validate + check indexing:
   node scripts/validate_and_register.mjs --target https://oracle.kwizzlesurp.com
 
