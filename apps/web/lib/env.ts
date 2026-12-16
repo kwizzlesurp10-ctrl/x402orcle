@@ -16,7 +16,7 @@ export function oracleEnv(): OracleEnv {
   cached = loadEnv({
     ...process.env,
     X402_PAY_TO: resolveX402PayTo(process.env),
-    DEMO_MODE: process.env.DEMO_MODE ?? "true",
+    DEMO_MODE: process.env.DEMO_MODE ?? "false",
     PUBLIC_BASE_URL: publicBase(),
   });
   return cached;
