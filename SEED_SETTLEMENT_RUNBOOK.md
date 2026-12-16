@@ -56,3 +56,12 @@ The local agentcash wallet is the intended payer. Fund it, then run the script:
   node scripts/validate_and_register.mjs --target https://oracle.kwizzlesurp.com
 
 The script exits 2 (no spend) while the wallet is under 0.10 USDC.
+
+## Seed execution status — 2026-12-16
+Seed settlement EXECUTED with the funded agentcash burner 0xb22f7390Dba812809AFe81dB84Df6f5014Ef93F5:
+- burner balance 5.0020 -> 4.9020 USDC (paid exactly $0.10)
+- seller payTo 0x0d25a44f74868eCE53B305C97139CF4B62963410: 11.025 -> 11.1250 USDC (+$0.10 settled)
+- `bash scripts/seed_settle.sh` exit 0
+Bazaar indexing is CDP-side and may propagate with a short lag; re-run
+`node scripts/validate_and_register.mjs --target https://oracle.kwizzlesurp.com` to confirm it still
+passes 5/5 (it does) and check the catalog for ranking.
