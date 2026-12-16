@@ -65,3 +65,13 @@ Seed settlement EXECUTED with the funded agentcash burner 0xb22f7390Dba812809AFe
 Bazaar indexing is CDP-side and may propagate with a short lag; re-run
 `node scripts/validate_and_register.mjs --target https://oracle.kwizzlesurp.com` to confirm it still
 passes 5/5 (it does) and check the catalog for ranking.
+
+## Discovery expedited — 2026-12-16 (post-seed)
+- AgentCash directory: registered (`npx agentcash add https://oracle.kwizzlesurp.com`).
+- All well-known manifests live (200): /.well-known/x402, /mcp.json, /agent-card.json,
+  /agents.json, /llms.txt. agent-card.json carries skills/payments/funding/securitySchemes.
+- /mcp 402 includes the Bazaar extension (crawler signal).
+- validator green: 11/11 discovery, 5/5 402, 5/5 CDP 25/25.
+- Remaining gated item: pushing the catalog submission to Coinbase Bazaar needs a CDP API key with
+  catalog write scope (not present locally; deployment holds facilitator auth only). Provide that key
+  (or run the submit with it) to complete the Bazaar catalog push.
