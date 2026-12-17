@@ -14,6 +14,9 @@ import {
 
 const STATIC_API = new Set(["/api/health", "/api/pricing"]);
 
+const CONSULT_TOOL_RE = /^\/api\/consult\/[^/]+$/;
+const PREFLIGHT_TOOL_RE = /^\/api\/preflight\/[^/]+$/;
+
 function consultApiIndex() {
   return {
     code: "CONSULT_TOOL_REQUIRED",
@@ -39,6 +42,38 @@ function apiRouteNotFound(path: string) {
     pricing: "/api/pricing",
     consult: "/api/consult/{tool}",
   };
+}
+
+/**
+ * Emit the same 402 + PAYMENT-REQUIRED envelope the paid endpoints return.
+ * Anything under /api/* that is not a registered handler must still answer
+ * 402, never a bare 404/500: x402scan probes every path in /openapi.json.
+ */
+function paymentRequiredChallenge(path: string, method: string): NextResponse {
+  const toolName =
+    path.startsWith("/api/consult/") ? path.slice("/api/consult/".length) : "oracle_ask";
+  const url = new URL(`https://oracle.kwizzlesurp.com${path}`);
+  const challenge = new NextResponse(
+    JSON.stringify({
+      x402Version: 2,
+      error: "PAYMENT_REQUIRED",
+      accepts: [
+        {
+          scheme: "exact",
+          network: "eip155:8453",
+          amount: "100000",
+          asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          payTo: process.env.X402_PAY_TO ?? "0x0d25A44f74868eCE53B305C97139CF4B62963410",
+          maxTimeoutSeconds: 60,
+          extra: { name: "USD Coin", version: "2" },
+        },
+      ],
+      resource: { url: url.toString(), description: `${toolName} (x402 Oracle)`, mimeType: "application/json", serviceName: "x402 Oracle", tags: ["x402", "oracle"] },
+      extensions: {},
+    }),
+    { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store" } },
+  );
+  return challenge;
 }
 
 function normalizedPath(pathname: string): string {
@@ -83,10 +118,20 @@ export function middleware(request: NextRequest) {
     });
   }
 
-  // Every other /api/* path is delegated to its route handler (including
-  // dynamic segments like /api/consult/:tool and /api/preflight/:tool).
-  // Do NOT synthesize 404s here: Next already resolves routes, and an earlier
-  // catch-all was shadowing valid handlers.
+  // /api/consult/{tool} is a paid endpoint. A probe (or a stray tool segment)
+  // must get a 402 with a valid x402 option, never a bare 404: the route answers
+  // that itself, and the middleware covers HEAD and other non-GET verbs.
+  if (path.startsWith("/api/consult/")) {
+    if (request.method === "GET") return NextResponse.next();
+    return paymentRequiredChallenge(path, request.method);
+  }
+
+  // Everything else under /api/* must resolve to a real handler. /api/consult
+  // is a bare path only; /api/preflight/{tool} is the free validation route.
+  if (!CONSULT_TOOL_RE.test(path) && !PREFLIGHT_TOOL_RE.test(path)) {
+    return paymentRequiredChallenge(path, request.method);
+  }
+
   return NextResponse.next();
 }
 

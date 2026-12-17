@@ -1,6 +1,14 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
+
+// The /mcp route reads its env once from the app cache. In tests we force demo
+// mode so demo-signed payments settle locally instead of being forwarded to a
+// facilitator that requires CDP credentials.
+beforeAll(() => {
+  process.env.DEMO_MODE = "true";
+  process.env.X402_PAY_TO = "0x0d25A44f74868eCE53B305C97139CF4B62963410";
+});
 import { NextRequest } from "next/server";
 import {
   PAID_TOOLS,
@@ -14,6 +22,10 @@ import nextConfig from "../next.config";
 import { GET, OPTIONS, POST } from "../app/mcp/route";
 
 const TEST_ORIGIN = "https://x402orcle.vercel.app";
+
+const CANONICAL_MCP_URL = "https://oracle.kwizzlesurp.com/mcp";
+
+
 
 function makeReq(
   url: string,
@@ -108,7 +120,7 @@ describe("apps/web /mcp route", () => {
     const res = await GET(makeReq(`${TEST_ORIGIN}/mcp?probe=402`));
     expect(res.status).toBe(402);
     const decoded = assertSingleValidPaymentRequired(res);
-    expect(decoded.resource?.url).toBe(`${TEST_ORIGIN}/mcp`);
+    expect(decoded.resource?.url).toBe(CANONICAL_MCP_URL);
     const body = (await res.json()) as { catalog?: { url?: string } };
     expect(body.catalog?.url).toBe(`${TEST_ORIGIN}/mcp`);
   });
@@ -117,7 +129,7 @@ describe("apps/web /mcp route", () => {
     const res = await POST(makeReq(`${TEST_ORIGIN}/mcp`, { body: {} }));
     expect(res.status).toBe(402);
     const decoded = assertSingleValidPaymentRequired(res);
-    expect(decoded.resource?.url).toBe(`${TEST_ORIGIN}/mcp`);
+    expect(decoded.resource?.url).toBe(CANONICAL_MCP_URL);
   });
 
   it("POST /mcp initialize, notifications/initialized, ping, and tools/list emit single mcp-session-id", async () => {
@@ -181,7 +193,7 @@ describe("apps/web /mcp route", () => {
       const decoded = assertSingleValidPaymentRequired(res);
       // /mcp is served over HTTPS; the challenge must carry a fetchable URL,
       // not an mcp:// scheme that no validator or CDN can resolve.
-      expect(decoded.resource?.url).toBe(`${TEST_ORIGIN}/mcp`);
+      expect(decoded.resource?.url).toBe(CANONICAL_MCP_URL);
       expect(decoded.resource?.url).toMatch(/^https:\/\//);
       const body = (await res.json()) as {
         result: {
@@ -193,7 +205,7 @@ describe("apps/web /mcp route", () => {
       };
       expect(body.result.isError).toBe(true);
       expect(body.result.structuredContent).toBeUndefined();
-      expect(body.result._meta?.["x402/payment-required"]?.resource?.url).toBe(`${TEST_ORIGIN}/mcp`);
+      expect(body.result._meta?.["x402/payment-required"]?.resource?.url).toBe(CANONICAL_MCP_URL);
       expect(JSON.parse(body.result.content![0]!.text).x402Version).toBe(2);
     }
   });
@@ -210,6 +222,7 @@ describe("apps/web /mcp route", () => {
       tool: requireTool("oracle_ask"),
       priceUsd: clampPrice(requireTool("oracle_ask"), undefined, demoEnv.maxPriceUsd),
       transport: "mcp",
+      resourceUrl: CANONICAL_MCP_URL,
     });
     const demoPayment = buildDemoPaymentPayload({
       accepts: pr.accepts[0]!,
@@ -230,10 +243,40 @@ describe("apps/web /mcp route", () => {
         },
       }),
     );
+    const metaBody = (await metaPaid.json()) as {
+      result: {
+        isError?: boolean;
+        structuredContent: { verdict?: string };
+        _meta?: { "x402/payment-required"?: unknown };
+      };
+    };
+    // A valid _meta payment must settle (200, not isError) once the payment's
+    // resource URL matches the /mcp resource the challenge advertises.
     expect(metaPaid.status).toBe(200);
-    const metaBody = (await metaPaid.json()) as { result: { isError?: boolean; structuredContent: { verdict?: string } } };
     expect(metaBody.result.isError).toBeUndefined();
     expect(metaBody.result.structuredContent.verdict).toBeTruthy();
+
+    // An unpaid _meta call returns the challenge with the exact payment to
+    // submit, so clients never have to guess.
+    const metaUnpaid = await POST(
+      makeReq(`${TEST_ORIGIN}/mcp`, {
+        body: {
+          jsonrpc: "2.0",
+          id: 11,
+          method: "tools/call",
+          params: { name: "oracle_ask", arguments: { question: "probe unpaid" }, _meta: {} },
+        },
+      }),
+    );
+    const metaUnpaidBody = (await metaUnpaid.json()) as {
+      result: { isError: boolean; _meta?: { "x402/payment-required"?: { resource?: { url?: string }; accepts?: unknown[] } } };
+    };
+    expect(metaUnpaid.status).toBe(200);
+    expect(metaUnpaidBody.result.isError).toBe(true);
+    expect(metaUnpaidBody.result._meta?.["x402/payment-required"]?.resource?.url).toBe(CANONICAL_MCP_URL);
+    expect(
+      (metaUnpaidBody.result._meta?.["x402/payment-required"]?.accepts?.length ?? 0),
+    ).toBeGreaterThan(0);
 
     const headerSig = Buffer.from(JSON.stringify(demoPayment)).toString("base64");
     const headerPaid = await POST(
@@ -270,13 +313,22 @@ describe("apps/web /mcp route", () => {
         isError: boolean;
         structuredContent?: unknown;
         content: { type: string; text: string }[];
-        _meta?: { "x402/payment-required"?: { error?: string } };
+        _meta?: {
+          "x402/payment-required"?: {
+            error?: string;
+            accepts?: unknown[];
+            resource?: { url?: string };
+          };
+        };
       };
     };
     expect(badBody.result.isError).toBe(true);
     expect(badBody.result.structuredContent).toBeUndefined();
     expect(badBody.result._meta?.["x402/payment-required"]?.error).toBe("INVALID_PAYMENT_SIGNATURE");
     expect(JSON.parse(badBody.result.content[0]!.text).error).toBe("INVALID_PAYMENT_SIGNATURE");
+    // A malformed header still yields a fresh valid challenge, not a bare error.
+    expect(badHeader.headers.get("payment-required") ?? badHeader.headers.get("PAYMENT-REQUIRED")).toBeTruthy();
+    expect(badBody.result._meta?.["x402/payment-required"]?.accepts).toBeDefined();
 
     const health = await POST(
       makeReq(`${TEST_ORIGIN}/mcp`, {

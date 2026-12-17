@@ -1,4 +1,5 @@
 import { FREE_TOOLS, PAID_TOOLS, SERVICE, TOOLS, clampPrice, jsonSchemaFromExample } from "./catalog.js";
+import { toolInputSchema } from "./validate-input.js";
 import { BASE_USDC, usdToAtomic, usdcForNetwork, type OracleEnv } from "./env.js";
 import { toChecksumAddress } from "./eip55.js";
 import { ORACLE_CONNECT_HOWTO } from "./persona.js";
@@ -365,7 +366,9 @@ export function llmsTxt(env: OracleEnv): string {
     ),
     "",
     "## Pre-flight (Free, No Payment)",
-    `- [Validate input](${canonical(env)}/api/preflight/{tool}): Free schema validation for any paid tool. Returns 400 with issues when invalid, 200 with payable:true when valid. Never reads PAYMENT-SIGNATURE and never settles, so it cannot charge. Use it to avoid paying for malformed requests.`,
+    `- [Validate input](${canonical(env)}/api/preflight/{tool}): Free schema validation for any paid tool. POST a JSON body, or GET with the input as the \`input\` query parameter (URL-encoded JSON object). Returns 400 with issues when invalid, 200 with payable:true when valid. Never reads PAYMENT-SIGNATURE and never settles, so it cannot charge. Use it to avoid paying for malformed requests.`,
+    "- [GET /api/consult](${canonical(env)}/api/consult): Free discovery index listing every tool, its tier, path, and method.",
+    "- GET /api/consult/{tool} on a paid tool always returns HTTP 402 with a valid x402 challenge; POST is the only method that executes.",
     "",
     "## Settlement Rules & Guidelines",
     `- Network: ${env.network} (Base Mainnet)`,
@@ -520,15 +523,29 @@ export function openApi(env: OracleEnv) {
       },
     };
     if (t.httpMethod === "POST") {
+      // Runtime-validated input schema (zod-derived) so agents can send exactly
+      // what the tool accepts and probe clients see required/optional fields.
       op.requestBody = {
         required: paid,
         content: {
           "application/json": {
-            schema: jsonSchemaFromExample(t.inputExample),
+            schema: toolInputSchema(t),
             example: t.inputExample,
           },
         },
       };
+    } else {
+      // GET paid endpoints are advertised with the same input contract so a
+      // probe can construct a valid request before the 402 challenge.
+      op.parameters = [
+        {
+          name: "input",
+          in: "query",
+          required: false,
+          description: "Optional JSON-encoded input object (ignored when a payment is supplied).",
+          schema: { type: "string" },
+        },
+      ];
     }
     paths[t.httpPath] = { [t.httpMethod.toLowerCase()]: op };
     if (paid && t.httpMethod === "POST") {
@@ -547,6 +564,11 @@ export function openApi(env: OracleEnv) {
   }
   // Free pre-flight tier: validates paid-tool input without any payment.
   // Never reads PAYMENT-SIGNATURE and never settles, so it cannot charge.
+  const preflightInputSchema = {
+    type: "object",
+    description: "Tool-specific input object. Preflight validates without payment or settlement.",
+    additionalProperties: true,
+  };
   paths["/api/preflight/{tool}"] = {
     post: {
       summary: "Validate a paid consult input for free (no payment, no execution)",
@@ -561,12 +583,13 @@ export function openApi(env: OracleEnv) {
           name: "tool",
           in: "path",
           required: true,
+          description: "Consult tool name to validate.",
           schema: { type: "string" },
         },
       ],
       requestBody: {
         required: false,
-        content: { "application/json": { schema: { type: "object" } } },
+        content: { "application/json": { schema: preflightInputSchema } },
       },
       responses: {
         "200": {
@@ -587,8 +610,27 @@ export function openApi(env: OracleEnv) {
       operationId: "preflight_consult_get",
       tags: ["consult"],
       security: [],
+      parameters: [
+        {
+          name: "tool",
+          in: "path",
+          required: true,
+          description: "Consult tool name to validate.",
+          schema: { type: "string" },
+        },
+        {
+          name: "input",
+          in: "query",
+          required: false,
+          description: "Optional URL-encoded JSON input object; replaces the JSON body for GET probes.",
+          schema: { type: "string" },
+        },
+      ],
       responses: {
-        "200": { description: "Valid input", content: { "application/json": { schema: { type: "object" } } } },
+        "200": {
+          description: "Valid input",
+          content: { "application/json": { schema: preflightInputSchema } },
+        },
         "400": { description: "Invalid input" },
         "404": { description: "Unknown tool" },
       },
@@ -780,18 +822,34 @@ export function openApi(env: OracleEnv) {
 
   paths["/llms.txt"] = {
     get: {
-      summary: "LLMs discovery text",
+      summary: "LLMs discovery text (machine-readable service index)",
       operationId: "llms_txt",
       tags: ["discovery"],
-      responses: { "200": { description: "text/plain" } },
+      // Free, identity-gated: no payment scheme, no auth.
+      security: [],
+      responses: {
+        "200": {
+          description: "Plain-text discovery index for LLMs and agents",
+          headers: { "content-type": { schema: { type: "string" }, example: "text/plain; charset=utf-8" } },
+          content: { "text/plain": { schema: { type: "string" } } },
+        },
+      },
     },
   };
   paths["/agents.txt"] = {
     get: {
-      summary: "Agents.txt crawlers manifest",
+      summary: "Agents.txt crawler permissions and endpoint index",
       operationId: "agents_txt",
       tags: ["discovery"],
-      responses: { "200": { description: "text/plain" } },
+      // Free, identity-gated: no payment scheme, no auth.
+      security: [],
+      responses: {
+        "200": {
+          description: "Plain-text crawler permissions and endpoint index",
+          headers: { "content-type": { schema: { type: "string" }, example: "text/plain; charset=utf-8" } },
+          content: { "text/plain": { schema: { type: "string" } } },
+        },
+      },
     },
   };
   paths["/jsonld"] = discoveryGet("Schema.org JSON-LD graph (application/ld+json)", "jsonld", "discovery");

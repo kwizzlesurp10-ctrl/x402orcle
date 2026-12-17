@@ -113,9 +113,25 @@ export function OPTIONS() {
   });
 }
 
+/**
+ * /mcp is served over HTTPS, so the challenge resource must be a fetchable HTTPS
+ * URL — not an mcp:// scheme, which no validator or CDN can resolve. On a
+ * loopback dev origin keep the URL the client actually called.
+ */
+function canonicalMcp(mcpUrl: string): string {
+  try {
+    const u = new URL(mcpUrl);
+    if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname)) return mcpUrl;
+    return "https://oracle.kwizzlesurp.com/mcp";
+  } catch {
+    return mcpUrl;
+  }
+}
+
 export async function GET(req: NextRequest) {
   const env = oracleEnv();
   const { baseUrl, mcpUrl } = getEffectiveBase(req, env);
+  const canonicalMcpUrl = canonicalMcp(mcpUrl);
   const accept = req.headers.get("accept") ?? "";
   const url = new URL(req.url);
 
@@ -133,7 +149,8 @@ export async function GET(req: NextRequest) {
       input: {},
       payment: null,
       transport: "http",
-      resourceUrl: mcpUrl,
+      resourceUrl: canonicalMcpUrl,
+      requestHost: req.headers.get("host") ?? undefined,
     });
 
     const paymentRequiredVal =
@@ -195,6 +212,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const env = oracleEnv();
   const { mcpUrl } = getEffectiveBase(req, env);
+  const canonicalMcpUrl = canonicalMcp(mcpUrl);
   const body = (await req.json().catch(() => ({}))) as {
     jsonrpc?: string;
     id?: unknown;
@@ -215,7 +233,8 @@ export async function POST(req: NextRequest) {
       input: {},
       payment: null,
       transport: "http",
-      resourceUrl: mcpUrl,
+      resourceUrl: canonicalMcpUrl,
+      requestHost: req.headers.get("host") ?? undefined,
     });
     const paymentRequiredVal =
       result.headers?.["PAYMENT-REQUIRED"] || result.headers?.["payment-required"];
@@ -309,6 +328,49 @@ export async function POST(req: NextRequest) {
     const metaPayment = body.params?._meta?.["x402/payment"] ?? null;
     let payment: unknown | null = metaPayment;
     let paymentHeaderInvalid = false;
+    // A malformed or unusable PAYMENT-SIGNATURE is still a 402: the client
+    // needs the exact payment to submit, so hand back a fresh valid challenge
+    // (and reuse the error from the first pass where one was produced).
+    if (paymentHeaderInvalid) {
+      const challenge = await handleConsult({
+        env,
+        toolName: name,
+        input: body.params?.arguments ?? {},
+        payment: null,
+        paymentHeaderInvalid: true,
+        transport: "mcp",
+        resourceUrl: canonicalMcpUrl,
+        requestHost: req.headers.get("host") ?? undefined,
+      });
+      return NextResponse.json(
+        {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [{ type: "text", text: JSON.stringify(challenge.body) }],
+            _meta: {
+              "x402/payment-required": challenge.body,
+              "x402/payment": (challenge.body as { accepts?: unknown[] }).accepts?.[0]
+                ? {
+                    ...(challenge.body as { accepts: Array<Record<string, unknown>> }).accepts[0],
+                    resource: (challenge.body as { resource?: Record<string, unknown> }).resource,
+                  }
+                : undefined,
+            },
+          },
+        },
+        {
+          headers: buildMcpHeaders({
+            "mcp-session-id": sessionId,
+            ...(challenge.headers?.["PAYMENT-REQUIRED"]
+              ? { "PAYMENT-REQUIRED": challenge.headers["PAYMENT-REQUIRED"] }
+              : {}),
+          }),
+        },
+      );
+    }
+
     if (payment === null) {
       const rawHeader =
         req.headers.get("payment-signature") ??
@@ -331,12 +393,20 @@ export async function POST(req: NextRequest) {
       transport: "mcp",
       // /mcp is served over HTTPS, so the 402 resource must be the canonical
       // HTTPS URL — not an mcp:// scheme, which is not fetchable/verifiable.
-      resourceUrl: mcpUrl,
+      resourceUrl: canonicalMcpUrl,
+      requestHost: req.headers.get("host") ?? undefined,
     });
 
     if (result.status === 402) {
       const paymentRequiredVal =
         result.headers?.["PAYMENT-REQUIRED"] || result.headers?.["payment-required"];
+      const challenge = result.body as {
+        accepts?: Array<Record<string, unknown>>;
+        resource?: Record<string, unknown>;
+      };
+      // 402 is a normal MCP result: the client learns the exact payment it
+      // must supply without needing to re-parse a header. The client can hand
+      // the resource/accepts object back as _meta["x402/payment"].
       return NextResponse.json(
         {
           jsonrpc: "2.0",
@@ -344,11 +414,15 @@ export async function POST(req: NextRequest) {
           result: {
             isError: true,
             content: [{ type: "text", text: JSON.stringify(result.body) }],
-            _meta: { "x402/payment-required": result.body },
+            _meta: {
+              "x402/payment-required": challenge,
+              "x402/payment": challenge.accepts?.[0]
+                ? { ...challenge.accepts[0], resource: challenge.resource }
+                : undefined,
+            },
           },
         },
         {
-          status: 200,
           headers: buildMcpHeaders({
             "mcp-session-id": sessionId,
             ...(paymentRequiredVal ? { "PAYMENT-REQUIRED": paymentRequiredVal } : {}),

@@ -60,6 +60,99 @@ function formatIssues(error: z.ZodError): ConsultInputIssue[] {
   }));
 }
 
+
+export function preflightToolFromPath(pathname: string): string | undefined {
+  const m = /^\/api\/preflight\/([^/]+)$/.exec(pathname);
+  if (!m) return undefined;
+  return getTool(m[1]!)?.name;
+}
+
+/**
+ * Convert a tool's zod input schema to a plain JSON Schema (2020-12) suitable
+ * for OpenAPI and for advertising to agents. Constraints (minLength, enums,
+ * required keys) come from the same zod object the runtime validates with, so
+ * the advertised contract cannot drift from behavior.
+ */
+type ZodDef = {
+  type: string;
+  shape?: Record<string, unknown> | (() => Record<string, unknown>);
+  innerType?: ZodDef;
+  element?: ZodDef;
+  options?: string[];
+  checks?: Array<{ kind?: string; value?: number; length?: number }>;
+};
+
+function defOf(schema: unknown): ZodDef {
+  return ((schema as { def?: ZodDef } | undefined)?.def ?? {}) as ZodDef;
+}
+
+function zodToJsonSchema(schema: unknown, depth = 0): Record<string, unknown> {
+  if (depth > 4) return {};
+  const def = defOf(schema);
+  switch (def.type) {
+    case "object": {
+      const shape = typeof def.shape === "function" ? def.shape() : def.shape ?? {};
+      const properties: Record<string, unknown> = {};
+      const required: string[] = [];
+      for (const [key, value] of Object.entries(shape)) {
+        properties[key] = zodToJsonSchema(value, depth + 1);
+        const inner = defOf(value);
+        if (inner.type !== "optional" && inner.type !== "default") required.push(key);
+      }
+      const out: Record<string, unknown> = { type: "object", properties };
+      if (required.length) out.required = required;
+      return out;
+    }
+    case "optional":
+    case "default":
+      return zodToJsonSchema(def.innerType, depth + 1);
+    case "array":
+      return { type: "array", items: zodToJsonSchema(def.element, depth + 1) };
+    case "enum":
+      return { type: "string", enum: def.options ?? [] };
+    case "string": {
+      const out: Record<string, unknown> = { type: "string" };
+      // zod v3 encodes minLength in a "min" check; some builds put the length
+      // on the check object itself, so read both before defaulting.
+      const minCheck = def.checks?.find((c) => c.kind === "min");
+      const minLength =
+        (minCheck as { length?: number } | undefined)?.length ??
+        (minCheck as { min?: number } | undefined)?.min;
+      if (minLength !== undefined) out.minLength = minLength;
+      return out;
+    }
+    case "number": {
+      const out: Record<string, unknown> = { type: "number" };
+      const min = def.checks?.find(
+        (c) => (c.kind ?? "") === "min" && (c as { value?: number }).value !== undefined,
+      );
+      if (min?.value !== undefined) out.minimum = min.value;
+      return out;
+    }
+    case "boolean":
+      return { type: "boolean" };
+    case "union":
+    case "discriminatedUnion": {
+      const options = (def as { options?: unknown[] }).options ?? [];
+      return { anyOf: options.map((o) => zodToJsonSchema(o, depth + 1)) };
+    }
+    default:
+      return {};
+  }
+}
+
+export function toolInputSchema(tool: OracleToolSpec): Record<string, unknown> {
+  const schema = SCHEMAS[tool.name];
+  if (!schema) return tool.inputSchema as unknown as Record<string, unknown>;
+  const converted = zodToJsonSchema(schema);
+  // Fall back to the curated schema when the converter produced nothing usable
+  // (unknown zod types or a schema outside the tool catalogue).
+  if (!converted || (Object.keys(converted).length === 0 && Object.keys(tool.inputSchema).length)) {
+    return tool.inputSchema as unknown as Record<string, unknown>;
+  }
+  return converted;
+}
+
 export function validateConsultInput(
   tool: OracleToolSpec,
   raw: Record<string, unknown>,
@@ -138,6 +231,12 @@ export function isPaidConsultTool(name: string): boolean {
   const tool = getTool(name);
   return tool?.tier === "paid";
 }
+
+/**
+ * /api/preflight/{tool} is a free validation route Next resolves from the path
+ * segment. Maps an unknown tool to a 404 and a valid tool to its real preflight
+ * result instead of a generic 402 challenge.
+ */
 
 // Re-exported from the zero-dependency leaf module (./canonical.js) so Edge
 // middleware can import canonical routing constants without pulling in

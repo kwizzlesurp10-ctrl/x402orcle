@@ -63,8 +63,25 @@ export async function POST(
 
 export async function GET(req: NextRequest) {
   const tool = req.nextUrl.pathname.split("/").pop() ?? "";
-  const input = Object.fromEntries(req.nextUrl.searchParams.entries());
-  const result = preflightConsult(tool, input);
+  const input: Record<string, unknown> = {};
+  for (const [key, value] of req.nextUrl.searchParams.entries()) {
+    if (key === "input") {
+      try {
+        input.body = JSON.parse(value) as unknown;
+      } catch {
+        input[key] = value;
+      }
+      continue;
+    }
+    input[key] = value;
+  }
+  // The HTTP layer (middleware/edge) may pass a single "input" query param
+  // holding the JSON body; accept both that and top-level params.
+  const merged =
+    input.body && typeof input.body === "object"
+      ? { ...(input.body as Record<string, unknown>), ...input }
+      : input;
+  const result = preflightConsult(tool, merged);
   return NextResponse.json(result, {
     status: result.ok ? 200 : 400,
     headers: { "content-type": "application/json" },

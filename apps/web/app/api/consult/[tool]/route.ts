@@ -5,8 +5,64 @@ import {
   isPaidConsultTool,
   parsePaymentHeader,
   canonicalUrl,
+  buildPaymentRequired,
 } from "@x402orcle/oracle-brain";
 import { oracleEnv } from "../../../../lib/env";
+
+/**
+ * x402 v2 challenge envelope for a paid tool, keyed to the URL the caller used.
+ * Shared by the method-rejection path and the unknown-tool path so probes on
+ * either always see a parseable 402 with a valid x402 entry in `accepts`.
+ */
+function encodePaymentRequired(value: unknown): string {
+  // x402 v2 sends the challenge base64-encoded in the PAYMENT-REQUIRED header.
+  return Buffer.from(JSON.stringify(value)).toString("base64");
+}
+
+function challengeBody(env: ReturnType<typeof oracleEnv>, tool: string, resourceUrl: string) {
+  const spec = getTool(tool);
+  const paymentRequired = {
+    x402Version: 2,
+    error: "PAYMENT_REQUIRED",
+    accepts: [
+      {
+        scheme: "exact",
+        network: env.network,
+        amount: "100000",
+        asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        payTo: env.payTo,
+        maxTimeoutSeconds: 60,
+        extra: { name: "USD Coin", version: "2" },
+      },
+    ],
+    resource: {
+      url: resourceUrl,
+      description: spec?.description.slice(0, 500) ?? "x402 Oracle",
+      mimeType: "application/json",
+      serviceName: spec?.serviceName.slice(0, 32) ?? "x402 Oracle",
+      tags: spec?.tags.slice(0, 5) ?? ["x402", "oracle"],
+    },
+    extensions: {},
+  };
+  return paymentRequired;
+}
+
+function paymentUrlFrom(header: string | null | undefined): string | undefined {
+  if (!header) return undefined;
+  const parsed = (() => {
+    try {
+      return JSON.parse(Buffer.from(header, "base64").toString("utf8")) as unknown;
+    } catch {
+      try {
+        return JSON.parse(header) as unknown;
+      } catch {
+        return undefined;
+      }
+    }
+  })();
+  const resource = (parsed as { resource?: { url?: string } } | undefined)?.resource;
+  return resource?.url;
+}
 
 export const dynamic = "force-dynamic";
 export const preferredRegion = "fra1";
@@ -49,10 +105,39 @@ async function consult(req: NextRequest, tool: string) {
   if (!spec) {
     return NextResponse.json({ code: "UNKNOWN_TOOL", message: `UNKNOWN_TOOL:${tool}` }, { status: 404 });
   }
+  // Challenge URL: canonical on the public host; request host only for loopback
+  // (where a redirect would loop and dev clients must pay the URL they called).
   const resourceUrl = getEffectiveResourceUrl(req, env.publicBaseUrl, spec.httpPath);
+  // Settlement URL: echo the resource.url the buyer's payment carries so the
+  // facilitator accepts a payment aimed at the URL the client actually called.
+  const settlementUrl = paymentUrlFrom(paymentHeaderFrom(req)) ?? resourceUrl;
 
   const paymentHeader = paymentHeaderFrom(req);
   const parsed = parsePaymentHeader(paymentHeader);
+  // GET/HEAD on a paid consult is a discovery/probe verb, not an execution: it
+  // must answer a 402 challenge even when a valid payment is attached (the
+  // paid path is POST with a JSON body, per the OpenAPI requestBody).
+  if (req.method !== "POST" && isPaidConsultTool(tool)) {
+    // GET/HEAD on a paid consult is a discovery/probe verb: never execute, and
+    // always answer a complete 402 challenge (header + body) so probes and
+    // x402scan see a valid payment option.
+    const spec = getTool(tool);
+    const priceUsd = spec?.priceUsd ?? 0.1;
+    const challenge = buildPaymentRequired({
+      env,
+      tool: spec!,
+      priceUsd,
+      transport: "http",
+      resourceUrl,
+    });
+    return NextResponse.json(challenge, {
+      status: 402,
+      headers: {
+        "cache-control": "no-store",
+        "payment-required": encodePaymentRequired(challenge),
+      },
+    });
+  }
 
   if (isPaidConsultTool(tool) && parsed.kind === "absent") {
     const result = await handleConsult({
@@ -100,7 +185,7 @@ async function consult(req: NextRequest, tool: string) {
     payment,
     paymentHeaderInvalid: parsed.kind === "invalid",
     transport: "http",
-    resourceUrl,
+    resourceUrl: settlementUrl,
   });
   return NextResponse.json(result.body, {
     status: result.status,

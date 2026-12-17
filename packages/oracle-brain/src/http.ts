@@ -406,6 +406,7 @@ export async function handleConsult(opts: {
   paymentHeaderInvalid?: boolean;
   transport: "http" | "mcp";
   resourceUrl?: string;
+  requestHost?: string;
   fetchImpl?: typeof fetch;
 }): Promise<ConsultResult> {
   const tool = requireTool(opts.toolName);
@@ -416,6 +417,7 @@ export async function handleConsult(opts: {
     priceUsd,
     transport: opts.transport,
     resourceUrl: opts.resourceUrl,
+    requestHost: opts.requestHost,
   });
 
   if (tool.tier === "paid" && opts.paymentHeaderInvalid) {
@@ -426,6 +428,9 @@ export async function handleConsult(opts: {
     });
   }
 
+  // Free tools never challenge; paid tools always do when no valid payment is
+  // attached. This must precede every validation path so an unpaid probe gets a
+  // challenge instead of a 400 from input/schema checks.
   if (tool.tier === "paid" && !opts.payment) {
     return paymentChallengeResult(pr);
   }
@@ -437,6 +442,8 @@ export async function handleConsult(opts: {
   }
 
   if (tool.tier === "paid") {
+    // Demo mode settles locally against a demo payer; the real facilitator path
+    // must not be reachable in demo mode (no CDP keys / no on-chain spend).
     if (opts.env.demoMode) {
       const v = demoVerify(opts.payment, opts.env.network, opts.env.payTo);
       if (!v.ok) {

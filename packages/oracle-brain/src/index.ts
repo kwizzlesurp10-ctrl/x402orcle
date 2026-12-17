@@ -75,7 +75,9 @@ export {
 export {
   validateConsultInput,
   isPaidConsultTool,
+  preflightToolFromPath,
   preflightConsult,
+  toolInputSchema,
   type PreflightResult,
   CANONICAL_ORIGIN,
   CANONICAL_REDIRECT_PATHS,

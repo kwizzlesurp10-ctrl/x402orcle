@@ -88,6 +88,17 @@ export function buildAccept(env: OracleEnv, priceUsd: number): PaymentAccept {
 
 const LOCAL_DEV_HOST_RE = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|::1)(:\d+)?$/i;
 
+function canonicalHttpBase(env: OracleEnv, requestHost?: string): string {
+  // Loopback keeps the URL the client called so a local payer can reach it.
+  // Every other host gets the canonical public origin. Facilitators and
+  // x402scan probe and settle that public URL.
+  const host = (requestHost ?? "").split(",")[0]?.trim().toLowerCase() ?? "";
+  if (isLocalDevHost(env.publicBaseUrl) || (host && LOCAL_DEV_HOST_RE.test(host))) {
+    return env.publicBaseUrl.replace(/\/$/, "");
+  }
+  return CANONICAL_ORIGIN.replace(/\/$/, "");
+}
+
 function isLocalDevHost(base: string): boolean {
   try {
     const u = new URL(base);
@@ -103,14 +114,16 @@ export function buildPaymentRequired(opts: {
   priceUsd: number;
   transport?: "http" | "mcp";
   resourceUrl?: string;
+  requestHost?: string;
 }): PaymentRequired {
   const transport = opts.transport ?? "http";
+  // The resource URL must be a fetchable HTTPS URL: the facilitator verifies and
+  // settles against it, and x402scan compares resource.url against the probed
+  // path. `mcp://tool/...` is not fetchable and can never match, so both
+  // transports advertise an https URL. Loopback origins are kept as-is so local
+  // clients pay the URL they actually called.
   const url =
-    opts.resourceUrl ??
-    (transport === "mcp"
-      ? `mcp://tool/${opts.tool.name}`
-      // Default to the canonical origin; env-derived hosts are local-dev only.
-    : `${isLocalDevHost(opts.env.publicBaseUrl) ? opts.env.publicBaseUrl : CANONICAL_ORIGIN}${opts.tool.httpPath}`);
+    opts.resourceUrl ?? `${canonicalHttpBase(opts.env, opts.requestHost)}${opts.tool.httpPath}`;
   return {
     x402Version: 2,
     error: "PAYMENT_REQUIRED",

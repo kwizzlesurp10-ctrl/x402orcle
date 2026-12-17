@@ -61,6 +61,30 @@ describe("preflight endpoint: free validation, no charge", () => {
     expect(body.code).toBe("UNKNOWN_TOOL");
   });
 
+  it("GET with no input returns 400 with the missing required field, never 402", async () => {
+    const { GET } = await import("../app/api/preflight/[tool]/route");
+    const res = await GET(
+      new NextRequest(`${LOCAL}/api/preflight/oracle_ask`, { headers: { host: "127.0.0.1:3000" } }),
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.valid).toBe(false);
+    expect(body.code).toBe("INVALID_REQUEST");
+  });
+
+  it("GET accepts the input as URL-encoded JSON in an input query param", async () => {
+    const { GET } = await import("../app/api/preflight/[tool]/route");
+    const res = await GET(
+      new NextRequest(`${LOCAL}/api/preflight/oracle_ask?input=${encodeURIComponent(JSON.stringify({ question: "hi" }))}`, {
+        headers: { host: "127.0.0.1:3000" },
+      }),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.valid).toBe(true);
+    expect(body.ok).toBe(true);
+  });
+
   it("returns 400 for malformed JSON body", async () => {
     const res = await preflightPOST(
       new NextRequest(`${LOCAL}/api/preflight/oracle_ask`, {
@@ -83,5 +107,13 @@ describe("preflight endpoint: free validation, no charge", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as Record<string, unknown>;
     expect(body.valid).toBe(true);
+  });
+
+
+  it("preflight is free: no PAYMENT-REQUIRED header and no 402", async () => {
+    const res = await post("oracle_ask", { question: "still free?" });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("payment-required")).toBeNull();
+    expect((await res.json()).payable).toBe(true);
   });
 });
