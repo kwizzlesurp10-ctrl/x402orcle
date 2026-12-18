@@ -18,10 +18,35 @@ describe("middleware: canonical routing and no route shadowing", () => {
     expect(text).not.toContain("No API route at");
   });
 
-  it("does not shadow valid /api/consult/:tool handlers", async () => {
-    const res = middleware(req(`${LOCAL}/api/consult/oracle_ask`));
-    expect(res.headers.get("location")).toBeNull();
-    expect(await res.text()).not.toContain("No API route at");
+  it("does not shadow valid /api/consult/:tool handlers (GET and POST)", async () => {
+    const getRes = middleware(req(`${LOCAL}/api/consult/oracle_ask`));
+    expect(getRes.headers.get("location")).toBeNull();
+    expect(getRes.status).not.toBe(402);
+    expect(await getRes.text()).not.toContain("No API route at");
+
+    const postReq = new NextRequest(`${LOCAL}/api/consult/oracle_ask`, {
+      method: "POST",
+      headers: { host: "127.0.0.1:3000", "content-type": "application/json" },
+    });
+    const postRes = middleware(postReq);
+    expect(postRes.headers.get("location")).toBeNull();
+    expect(postRes.status).not.toBe(402);
+  });
+
+  it("passes through static free API routes (/api/health, /api/pricing) on canonical host", () => {
+    for (const p of ["/api/health", "/api/pricing"]) {
+      const res = middleware(req(`https://oracle.kwizzlesurp.com${p}`));
+      expect(res.headers.get("location"), p).toBeNull();
+      expect(res.status, p).not.toBe(402);
+    }
+  });
+
+  it("never 308-redirects domain verification proofs on x402orcle.vercel.app", () => {
+    for (const p of ["/.well-known/x402-trust.txt", "/.well-known/402index-verify.txt"]) {
+      const res = middleware(req(`${VERCEL}${p}`, { "x-forwarded-host": "x402orcle.vercel.app" }));
+      expect(res.headers.get("location"), p).toBeNull();
+      expect(res.status, p).not.toBe(308);
+    }
   });
 
   it("serves the /api/consult discovery index for the bare path", async () => {

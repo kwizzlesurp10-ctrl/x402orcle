@@ -110,6 +110,11 @@ export function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // Free static API endpoints must pass straight to their route handlers.
+  if (STATIC_API.has(path)) {
+    return NextResponse.next();
+  }
+
   // `/api/consult` (no tool) is a discovery index, not a route handler.
   if (path === "/api/consult") {
     return NextResponse.json(consultApiIndex(), {
@@ -118,11 +123,17 @@ export function middleware(request: NextRequest) {
     });
   }
 
-  // /api/consult/{tool} is a paid endpoint. A probe (or a stray tool segment)
-  // must get a 402 with a valid x402 option, never a bare 404: the route answers
-  // that itself, and the middleware covers HEAD and other non-GET verbs.
+  // /api/consult/{tool} is a paid endpoint. GET, POST, and OPTIONS pass through
+  // to the route handler (which enforces x402 v2 payment verification & Bazaar
+  // discovery extensions). Non-standard verbs (e.g. HEAD) or stray segments get
+  // a valid 402 challenge instead of a bare 404.
   if (path.startsWith("/api/consult/")) {
-    if (request.method === "GET") return NextResponse.next();
+    if (
+      CONSULT_TOOL_RE.test(path) &&
+      (request.method === "GET" || request.method === "POST" || request.method === "OPTIONS")
+    ) {
+      return NextResponse.next();
+    }
     return paymentRequiredChallenge(path, request.method);
   }
 

@@ -1,9 +1,8 @@
 import type { MetadataRoute } from "next";
-import { oracleEnv } from "../lib/env";
+import { CANONICAL_ORIGIN } from "@x402orcle/oracle-brain";
 
 export default function robots(): MetadataRoute.Robots {
-  const env = oracleEnv();
-  const baseUrl = env.publicBaseUrl;
+  const baseUrl = CANONICAL_ORIGIN;
 
   const discoveryEndpoints = [
     "/",

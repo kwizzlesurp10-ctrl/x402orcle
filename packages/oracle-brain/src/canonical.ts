@@ -10,7 +10,7 @@ export const CANONICAL_REDIRECT_PATHS = [
   /^\/api\/health$/,
   /^\/api\/pricing$/,
   /^\/mcp$/,
-  /^\/\.well-known\//,
+  /^\/\.well-known\/(?!x402-trust\.txt$|402index-verify\.txt$).*/,
   /^\/openapi\.json$/,
   /^\/llms(\-full)?\.txt$/,
   /^\/agents\.txt$/,

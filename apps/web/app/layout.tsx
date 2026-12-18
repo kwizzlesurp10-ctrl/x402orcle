@@ -5,7 +5,7 @@ import { oracleEnv } from "../lib/env";
 
 export async function generateMetadata(): Promise<Metadata> {
   const env = oracleEnv();
-  const baseUrl = env.publicBaseUrl;
+  const baseUrl = CANONICAL_ORIGIN;
 
   return {
     metadataBase: new URL(CANONICAL_ORIGIN),
@@ -16,9 +16,9 @@ export async function generateMetadata(): Promise<Metadata> {
     description:
       "Paid & Free MCP + HTTP 402 wisdom market for x402, MCP, A2A, and Bazaar agents on Base USDC (eip155:8453). Autonomous state verification, attestation, and diagnostics.",
     applicationName: SERVICE.name,
-    authors: [{ name: "Local AI Integrations", url: baseUrl }],
-    creator: "Local AI Integrations",
-    publisher: "x402 Oracle",
+    authors: [{ name: "Keith S. · kwizzlesurp.com · Sevtech · Dragon&PandaDuo", url: "https://kwizzlesurp.com" }],
+    creator: "Keith S. · kwizzlesurp.com · Sevtech · Dragon&PandaDuo",
+    publisher: "kwizzlesurp.com · Sevtech · Dragon&PandaDuo",
     category: "technology",
     classification: "Autonomous Agent Wisdom Market & Blockchain Attestation",
     keywords: [
@@ -78,11 +78,9 @@ export async function generateMetadata(): Promise<Metadata> {
     },
     twitter: {
       card: "summary_large_image",
-      site: "@x402oracle",
       title: "x402 Oracle — 402 is the answer | A2A & MCP Wisdom Market",
       description:
         "Paid & Free MCP + HTTP 402 wisdom market for autonomous agents on Base USDC (eip155:8453).",
-      creator: "@x402oracle",
     },
     robots: {
       index: true,
@@ -129,15 +127,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <head>
-        <link rel="alternate" type="text/plain" href="/llms.txt" title="LLMs.txt" />
-        <link rel="alternate" type="text/plain" href="/llms-full.txt" title="LLMs Full Technical Reference" />
-        <link rel="alternate" type="text/plain" href="/agents.txt" title="Agents.txt" />
-        <link rel="alternate" type="application/json" href="/openapi.json" title="OpenAPI Specification" />
-        <link rel="alternate" type="application/json" href="/.well-known/x402" title="x402 Protocol Manifest" />
-        <link rel="alternate" type="application/json" href="/.well-known/agent-card.json" title="A2A Agent Card" />
-        <link rel="alternate" type="application/json" href="/.well-known/mcp.json" title="MCP Server Manifest" />
-        <link rel="alternate" type="application/ld+json" href="/.well-known/jsonld" title="Schema.org JSON-LD" />
-        <link rel="alternate" type="application/ld+json" href="/jsonld" title="Schema.org JSON-LD (alias)" />
         <link rel="service" type="application/json" href="/mcp" title="MCP Streamable HTTP Endpoint" />
         <script
           type="application/ld+json"

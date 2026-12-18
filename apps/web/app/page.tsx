@@ -171,8 +171,30 @@ export default function Page() {
             </a>
           </p>
           <p>
-            payTo {env.payTo} · {env.network} · MAX_PRICE_USD={env.maxPriceUsd} ·
-            payment for consult artifacts, not a token, not equity.
+            payTo{" "}
+            <a
+              href={`https://basescan.org/address/${env.payTo}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {env.payTo}
+            </a>{" "}
+            · Base USDC{" "}
+            <a
+              href="https://basescan.org/token/0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              0x8335…2913
+            </a>{" "}
+            · {env.network} · MAX_PRICE_USD={env.maxPriceUsd} · indexed on Coinbase Bazaar,{" "}
+            <a href="https://www.x402scan.com" target="_blank" rel="noopener noreferrer">x402scan</a>, AgentCash &amp;{" "}
+            <a href="https://x402-trust.com" target="_blank" rel="noopener noreferrer">x402-trust.com</a>.
+          </p>
+          <p>
+            Operated by <strong>Keith S.</strong> ·{" "}
+            <a href="https://kwizzlesurp.com" target="_blank" rel="noopener noreferrer">kwizzlesurp.com</a> · Sevtech · Dragon&amp;PandaDuo ·{" "}
+            <a href="mailto:kwizzlesurp10@gmail.com">kwizzlesurp10@gmail.com</a> · Minneapolis, MN, USA · payment for consult artifacts, not a token, not equity.
           </p>
         </footer>
       </article>

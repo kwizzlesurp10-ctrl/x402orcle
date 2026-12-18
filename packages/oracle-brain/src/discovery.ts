@@ -189,8 +189,8 @@ export function agentCard(env: OracleEnv) {
     defaultInputModes: ["application/json", "text/plain"],
     defaultOutputModes: ["application/json", "text/plain"],
     provider: {
-      organization: "Local AI Integrations",
-      url: base,
+      organization: "Keith S. · kwizzlesurp.com · Sevtech · Dragon&PandaDuo",
+      url: "https://kwizzlesurp.com",
     },
     // Only real A2A endpoints belong here; MCP is linked below, not an A2A binding.
     supportedInterfaces: [
@@ -309,8 +309,8 @@ export function agentCard(env: OracleEnv) {
           asset,
           payTo: payToDisplay,
         },
-        inputSchema: jsonSchemaFromExample(t.inputExample),
-        outputSchema: jsonSchemaFromExample(t.outputExample),
+        inputSchema: t.inputSchema ?? jsonSchemaFromExample(t.inputExample),
+        outputSchema: t.outputSchema ?? jsonSchemaFromExample(t.outputExample),
         endpoints: [
           { transport: "http", method: t.httpMethod, url: httpUrl },
           { transport: "a2a", skillId: t.name, url: a2aUrl },
@@ -367,7 +367,7 @@ export function llmsTxt(env: OracleEnv): string {
     "",
     "## Pre-flight (Free, No Payment)",
     `- [Validate input](${canonical(env)}/api/preflight/{tool}): Free schema validation for any paid tool. POST a JSON body, or GET with the input as the \`input\` query parameter (URL-encoded JSON object). Returns 400 with issues when invalid, 200 with payable:true when valid. Never reads PAYMENT-SIGNATURE and never settles, so it cannot charge. Use it to avoid paying for malformed requests.`,
-    "- [GET /api/consult](${canonical(env)}/api/consult): Free discovery index listing every tool, its tier, path, and method.",
+    `- [GET /api/consult](${canonical(env)}/api/consult): Free discovery index listing every tool, its tier, path, and method.`,
     "- GET /api/consult/{tool} on a paid tool always returns HTTP 402 with a valid x402 challenge; POST is the only method that executes.",
     "",
     "## Settlement Rules & Guidelines",
@@ -457,12 +457,12 @@ export function agentsTxt(env: OracleEnv): string {
     `Disallow: /v1/demo/mint-payment`,
     "",
     `# Agent Protocol Endpoints`,
-    `Agent-Card: ${env.publicBaseUrl}/.well-known/agent-card.json`,
-    `MCP: ${env.publicBaseUrl}/mcp`,
-    `Catalog: ${env.publicBaseUrl}/.well-known/x402`,
-    `OpenAPI: ${env.publicBaseUrl}/openapi.json`,
-    `LLMS-Txt: ${env.publicBaseUrl}/llms.txt`,
-    `LLMS-Full: ${env.publicBaseUrl}/llms-full.txt`,
+    `Agent-Card: ${canonical(env)}/.well-known/agent-card.json`,
+    `MCP: ${canonical(env)}/mcp`,
+    `Catalog: ${canonical(env)}/.well-known/x402`,
+    `OpenAPI: ${canonical(env)}/openapi.json`,
+    `LLMS-Txt: ${canonical(env)}/llms.txt`,
+    `LLMS-Full: ${canonical(env)}/llms-full.txt`,
     "",
     `# Settlement & Payment Details`,
     `Payment-Protocol: x402`,
@@ -960,7 +960,8 @@ export function openApi(env: OracleEnv) {
 }
 
 export function jsonLd(env: OracleEnv) {
-  const orgId = `${env.publicBaseUrl}/#organization`;
+  const base = canonical(env);
+  const orgId = `${base}/#organization`;
   const offers = TOOLS.map((t) => {
     const isPaid = t.tier === "paid";
     const price = isPaid ? clampPrice(t, undefined, env.maxPriceUsd) : 0;
@@ -971,7 +972,7 @@ export function jsonLd(env: OracleEnv) {
       price: price.toFixed(2),
       priceCurrency: "USD",
       availability: "https://schema.org/InStock",
-      url: `${env.publicBaseUrl}${t.httpPath}`,
+      url: `${base}${t.httpPath}`,
       seller: { "@id": orgId },
       priceSpecification: {
         "@type": "UnitPriceSpecification",
@@ -988,20 +989,21 @@ export function jsonLd(env: OracleEnv) {
       {
         "@type": "Organization",
         "@id": orgId,
-        name: "Local AI Integrations",
-        url: env.publicBaseUrl,
-        logo: `${env.publicBaseUrl}/icon.svg`,
+        name: "Keith S. · kwizzlesurp.com · Sevtech · Dragon&PandaDuo",
+        url: "https://kwizzlesurp.com",
+        email: "kwizzlesurp10@gmail.com",
+        logo: `${base}/icon.svg`,
         description: "Decentralized machine-to-machine integrations and autonomous agent payment rails on Base.",
       },
       {
         "@type": "SoftwareApplication",
-        "@id": `${env.publicBaseUrl}/#software`,
+        "@id": `${base}/#software`,
         name: SERVICE.name,
         alternateName: "x402 Oracle Wisdom Market",
         applicationCategory: "DeveloperApplication, BlockchainApplication, AIApplication",
         operatingSystem: "All (HTTP, JSON-RPC, MCP, Agent-to-Agent)",
         description: `${SERVICE.thesis} Paid & Free MCP + HTTP 402 wisdom market for x402, MCP, A2A, and Bazaar autonomous agents on Base USDC (eip155:8453). Autonomous state verification, attestation, and diagnostics.`,
-        url: env.publicBaseUrl,
+        url: base,
         softwareVersion: SERVICE.version,
         publisher: { "@id": orgId },
         author: { "@id": orgId },
@@ -1009,10 +1011,10 @@ export function jsonLd(env: OracleEnv) {
       },
       {
         "@type": "WebAPI",
-        "@id": `${env.publicBaseUrl}/#webapi`,
+        "@id": `${base}/#webapi`,
         name: `${SERVICE.name} Web API & Model Context Protocol Server`,
         description: "Machine-payable HTTP 402 REST and Streamable HTTP MCP endpoints for AI agent wisdom, diagnostics, and Bazaar listings on Base USDC.",
-        url: `${env.publicBaseUrl}/openapi.json`,
+        url: `${base}/openapi.json`,
         documentation: `${env.publicBaseUrl}/llms.txt`,
         termsOfService: `${env.publicBaseUrl}/.well-known/funding.json`,
         provider: { "@id": orgId },

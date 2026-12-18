@@ -24,7 +24,7 @@ export const ORACLE_CONNECT_HOWTO = [
   "1. Set X402_PAY_TO to a 42-char Base address (receive-only).",
   "2. Set X402_NETWORK=eip155:8453 and X402_FACILITATOR_URL=https://api.cdp.coinbase.com/platform/v2/x402 for mainnet.",
   "3. Deployment is in production mode (DEMO_MODE=false on the public host). Keep it that way; run the demo flow only against a local http host.",
-  "4. The public seller should show wallet_configured=false only until a pay-to address is configured; after that it must be true.",
+  "4. The public seller is receive-only: wallet_configured is always false (no spend key on the host), and pay_to_configured must be true once X402_PAY_TO is set.",
   "5. After HTTPS deploy, POST CDP validate, then one seed settle from a local burner so Bazaar can index.",
   "6. Agents: MCP streamable HTTP at /mcp ; humans: POST /api/consult/oracle_ask after paying the 402.",
 ].join("\n");

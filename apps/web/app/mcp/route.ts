@@ -328,48 +328,6 @@ export async function POST(req: NextRequest) {
     const metaPayment = body.params?._meta?.["x402/payment"] ?? null;
     let payment: unknown | null = metaPayment;
     let paymentHeaderInvalid = false;
-    // A malformed or unusable PAYMENT-SIGNATURE is still a 402: the client
-    // needs the exact payment to submit, so hand back a fresh valid challenge
-    // (and reuse the error from the first pass where one was produced).
-    if (paymentHeaderInvalid) {
-      const challenge = await handleConsult({
-        env,
-        toolName: name,
-        input: body.params?.arguments ?? {},
-        payment: null,
-        paymentHeaderInvalid: true,
-        transport: "mcp",
-        resourceUrl: canonicalMcpUrl,
-        requestHost: req.headers.get("host") ?? undefined,
-      });
-      return NextResponse.json(
-        {
-          jsonrpc: "2.0",
-          id,
-          result: {
-            isError: true,
-            content: [{ type: "text", text: JSON.stringify(challenge.body) }],
-            _meta: {
-              "x402/payment-required": challenge.body,
-              "x402/payment": (challenge.body as { accepts?: unknown[] }).accepts?.[0]
-                ? {
-                    ...(challenge.body as { accepts: Array<Record<string, unknown>> }).accepts[0],
-                    resource: (challenge.body as { resource?: Record<string, unknown> }).resource,
-                  }
-                : undefined,
-            },
-          },
-        },
-        {
-          headers: buildMcpHeaders({
-            "mcp-session-id": sessionId,
-            ...(challenge.headers?.["PAYMENT-REQUIRED"]
-              ? { "PAYMENT-REQUIRED": challenge.headers["PAYMENT-REQUIRED"] }
-              : {}),
-          }),
-        },
-      );
-    }
 
     if (payment === null) {
       const rawHeader =

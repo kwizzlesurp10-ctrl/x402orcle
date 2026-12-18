@@ -64,7 +64,7 @@ export function ChallengeDecoder() {
         value={input}
         onChange={(e) => setInput(e.target.value)}
         placeholder={
-          'eyJ4NDAyVmVyc2lvbiI6MiwiYWNjZXNzcyI6W119 or {"x402Version":2}'
+          'eyJ4NDAyVmVyc2lvbiI6MiwiYWNjZXB0cyI6W119 or {"x402Version":2}'
         }
         spellCheck={false}
       />
@@ -86,12 +86,28 @@ export function ChallengeDecoder() {
           <dd>
             {first?.scheme ?? "?"} / {first?.network ?? "?"}
           </dd>
-          <dt>Amount (atomic)</dt>
+          <dt>Amount (atomic / USD)</dt>
           <dd>
-            {first?.amount ?? "?"} {first?.asset ? `(${first.asset.slice(0, 10)}…)` : ""}
+            {first?.amount ?? "?"}
+            {first?.amount && /^\d+$/.test(first.amount)
+              ? ` ($${(Number(first.amount) / 1_000_000).toFixed(2)} USDC)`
+              : ""}{" "}
+            {first?.asset ? `(${first.asset.slice(0, 10)}…)` : ""}
           </dd>
           <dt>Payee</dt>
-          <dd>{first?.payTo ?? "?"}</dd>
+          <dd>
+            {first?.payTo && /^0x[0-9a-fA-F]{40}$/.test(first.payTo) ? (
+              <a
+                href={`https://basescan.org/address/${first.payTo}`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {first.payTo}
+              </a>
+            ) : (
+              first?.payTo ?? "?"
+            )}
+          </dd>
           <dt>Resource URL</dt>
           <dd>{parsed.resource?.url ?? "?"}</dd>
           <dt>MIME type</dt>
