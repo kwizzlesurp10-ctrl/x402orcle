@@ -53,27 +53,39 @@ function paymentRequiredChallenge(path: string, method: string): NextResponse {
   const toolName =
     path.startsWith("/api/consult/") ? path.slice("/api/consult/".length) : "oracle_ask";
   const url = new URL(`https://oracle.kwizzlesurp.com${path}`);
-  const challenge = new NextResponse(
-    JSON.stringify({
-      x402Version: 2,
-      error: "PAYMENT_REQUIRED",
-      accepts: [
-        {
-          scheme: "exact",
-          network: "eip155:8453",
-          amount: "100000",
-          asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-          payTo: process.env.X402_PAY_TO ?? "0x0d25A44f74868eCE53B305C97139CF4B62963410",
-          maxTimeoutSeconds: 60,
-          extra: { name: "USD Coin", version: "2" },
-        },
-      ],
-      resource: { url: url.toString(), description: `${toolName} (x402 Oracle)`, mimeType: "application/json", serviceName: "x402 Oracle", tags: ["x402", "oracle"] },
-      extensions: {},
-    }),
-    { status: 402, headers: { "content-type": "application/json", "cache-control": "no-store" } },
-  );
-  return challenge;
+  const body = {
+    x402Version: 2,
+    error: "PAYMENT_REQUIRED",
+    accepts: [
+      {
+        scheme: "exact",
+        network: "eip155:8453",
+        amount: "100000",
+        asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        payTo: process.env.X402_PAY_TO ?? "0x0d25A44f74868eCE53B305C97139CF4B62963410",
+        maxTimeoutSeconds: 300,
+        extra: { name: "USD Coin", version: "2" },
+      },
+    ],
+    resource: {
+      url: url.toString(),
+      description: `${toolName} (x402 Oracle)`,
+      mimeType: "application/json",
+      serviceName: "x402 Oracle",
+      tags: ["x402", "oracle"],
+    },
+    extensions: {},
+  };
+  const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(body))));
+  return new NextResponse(JSON.stringify(body), {
+    status: 402,
+    headers: {
+      "content-type": "application/json",
+      "cache-control": "no-store",
+      "payment-required": encoded,
+      "access-control-expose-headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE",
+    },
+  });
 }
 
 function normalizedPath(pathname: string): string {
