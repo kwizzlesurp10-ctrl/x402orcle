@@ -117,7 +117,7 @@ async function verifyAt(opts: {
       method: "POST",
       headers,
       body: JSON.stringify(paymentPayload(opts.env, opts.payment, opts.requirements)),
-      signal: AbortSignal.timeout(4000),
+      signal: AbortSignal.timeout(12_000),
     });
     if (verifyRes.status === 401 || verifyRes.status === 403) {
       return { ok: false, reason: "FACILITATOR_AUTH_REQUIRED" };
@@ -184,7 +184,7 @@ async function settleAt(opts: {
       method: "POST",
       headers,
       body: JSON.stringify(paymentPayload(opts.env, opts.payment, opts.requirements)),
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(25_000),
     });
     if (settleRes.status === 401 || settleRes.status === 403) {
       return { ok: false, reason: "FACILITATOR_AUTH_REQUIRED" };
