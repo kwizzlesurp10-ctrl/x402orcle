@@ -31,7 +31,7 @@ function challengeBody(env: ReturnType<typeof oracleEnv>, tool: string, resource
         amount: "100000",
         asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
         payTo: env.payTo,
-        maxTimeoutSeconds: 60,
+        maxTimeoutSeconds: 300,
         extra: { name: "USD Coin", version: "2" },
       },
     ],
@@ -67,6 +67,7 @@ function paymentUrlFrom(header: string | null | undefined): string | undefined {
 export const dynamic = "force-dynamic";
 export const preferredRegion = "fra1";
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 function toHeaders(raw?: Record<string, string>): Headers | undefined {
   if (!raw) return undefined;
@@ -114,10 +115,10 @@ async function consult(req: NextRequest, tool: string) {
 
   const paymentHeader = paymentHeaderFrom(req);
   const parsed = parsePaymentHeader(paymentHeader);
-  // GET/HEAD on a paid consult is a discovery/probe verb, not an execution: it
-  // must answer a 402 challenge even when a valid payment is attached (the
-  // paid path is POST with a JSON body, per the OpenAPI requestBody).
-  if (req.method !== "POST" && isPaidConsultTool(tool)) {
+  // Unpaid GET/HEAD is a discovery probe. A signed retry on that same GET is
+  // the AgentCash / x402-list path: discarding the header returned a fresh 402
+  // and the facilitator never settled, so the call never became a USDC transfer.
+  if (req.method !== "POST" && isPaidConsultTool(tool) && parsed.kind === "absent") {
     // GET/HEAD on a paid consult is a discovery/probe verb: never execute, and
     // always answer a complete 402 challenge (header + body) so probes and
     // x402scan see a valid payment option.

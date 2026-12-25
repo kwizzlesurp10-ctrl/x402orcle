@@ -81,7 +81,7 @@ export function buildAccept(env: OracleEnv, priceUsd: number): PaymentAccept {
     amount: usdToAtomic(priceUsd),
     asset: usdcForNetwork(env.network),
     payTo: env.payTo,
-    maxTimeoutSeconds: 60,
+    maxTimeoutSeconds: 300,
     extra: { name: "USD Coin", version: "2" },
   };
 }
@@ -89,9 +89,6 @@ export function buildAccept(env: OracleEnv, priceUsd: number): PaymentAccept {
 const LOCAL_DEV_HOST_RE = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|::1)(:\d+)?$/i;
 
 function canonicalHttpBase(env: OracleEnv, requestHost?: string): string {
-  // Loopback keeps the URL the client called so a local payer can reach it.
-  // Every other host gets the canonical public origin. Facilitators and
-  // x402scan probe and settle that public URL.
   const host = (requestHost ?? "").split(",")[0]?.trim().toLowerCase() ?? "";
   if (isLocalDevHost(env.publicBaseUrl) || (host && LOCAL_DEV_HOST_RE.test(host))) {
     return env.publicBaseUrl.replace(/\/$/, "");
@@ -117,11 +114,6 @@ export function buildPaymentRequired(opts: {
   requestHost?: string;
 }): PaymentRequired {
   const transport = opts.transport ?? "http";
-  // The resource URL must be a fetchable HTTPS URL: the facilitator verifies and
-  // settles against it, and x402scan compares resource.url against the probed
-  // path. `mcp://tool/...` is not fetchable and can never match, so both
-  // transports advertise an https URL. Loopback origins are kept as-is so local
-  // clients pay the URL they actually called.
   const url =
     opts.resourceUrl ?? `${canonicalHttpBase(opts.env, opts.requestHost)}${opts.tool.httpPath}`;
   return {
@@ -139,11 +131,6 @@ export function buildPaymentRequired(opts: {
   };
 }
 
-/**
- * Pre-serialized challenge cache: unpaid probes should not re-encode the same
- * base64 JSON per request. Keyed by (tool, price, canonical resource url, version).
- * Values are immutable once built; the map is bounded by paid tool count.
- */
 const challengeCache = new Map<string, string>();
 const CHALLENGE_CACHE_MAX = 512;
 
