@@ -61,12 +61,12 @@ describe("apps/web /api/consult/[tool] and health routes", () => {
     }
   });
 
-  it("/server.json returns 200 with version 0.2.2", async () => {
+  it("/server.json returns 200 with version 0.2.3", async () => {
     const res = serverJsonGet();
     expect(res.status).toBe(200);
     const body = (await res.json()) as { name: string; version: string };
     expect(body.name).toBe("io.github.kwizzlesurp10-ctrl/x402orcle");
-    expect(body.version).toBe("0.2.2");
+    expect(body.version).toBe("0.2.3");
   });
 
   it("/api/consult/[tool] uses canonical resource.url for non-local hosts on 402 challenges", async () => {
@@ -131,18 +131,10 @@ describe("apps/web /api/consult/[tool] and health routes", () => {
     const hdr = unpaid.headers.get("payment-required");
     expect(hdr).toBeTruthy();
     expect(hdr!).not.toContain(",");
-    // The header must be a single non-empty value, not an empty/duplicate artifact.
     expect(hdr!.length).toBeGreaterThan(20);
     const decoded = JSON.parse(Buffer.from(hdr!, "base64").toString("utf8")) as { x402Version?: number; accepts?: unknown[]; resource?: { url?: string } };
     expect(decoded.x402Version).toBe(2);
-
-    // On a real deployment the challenge always advertises the canonical
-    // origin, even when the client called a deployment hostname; loopback
-    // calls keep the URL the client actually reached.
     expect(decoded.resource?.url).toMatch(/^https:\/\/oracle\.kwizzlesurp\.com\/api\/consult\/oracle_ask$/);
-
-    // A valid demo payment on POST settles (200) when the resource matches.
-
 
     const paid = await consultPost(
       new NextRequest("http://127.0.0.1:3000/api/consult/oracle_ask", {
@@ -157,7 +149,6 @@ describe("apps/web /api/consult/[tool] and health routes", () => {
     expect(paidBody.verdict).toBeTruthy();
     expect(paidBody.receipt?.mode).toBe("demo");
 
-    // GET never executes, even with a valid payment: it gets a challenge.
     const getPaid = await consultGet(
       new NextRequest("http://127.0.0.1:3000/api/consult/oracle_ask", {
         method: "GET",
@@ -165,18 +156,22 @@ describe("apps/web /api/consult/[tool] and health routes", () => {
       }),
       { params: Promise.resolve({ tool: "oracle_ask" }) },
     );
-    expect(getPaid.status).toBe(402);
-    const getPaidHdr = getPaid.headers.get("payment-required") ?? getPaid.headers.get("PAYMENT-REQUIRED");
-    expect(getPaidHdr).toBeTruthy();
-    const getDecoded = JSON.parse(Buffer.from(getPaidHdr!, "base64").toString("utf8")) as {
-      accepts?: unknown[];
-      resource?: { url?: string };
-      x402Version?: number;
-    };
-    expect(getDecoded.x402Version).toBe(2);
-    expect(getDecoded.resource?.url).toMatch(/^https:\/\/oracle\.kwizzlesurp\.com\/api\/consult\/oracle_ask$/);
+    expect(getPaid.status).toBe(400);
+    const getPaidBody = (await getPaid.json()) as { code?: string };
+    expect(getPaidBody.code).toBe("INVALID_REQUEST");
 
-    // A malformed header still reports INVALID_PAYMENT_SIGNATURE on GET.
+    const getSettled = await consultGet(
+      new NextRequest("http://127.0.0.1:3000/api/consult/oracle_ask?question=Why+no+rank+without+settlement", {
+        method: "GET",
+        headers: { "PAYMENT-SIGNATURE": Buffer.from(JSON.stringify(demoPaymentFor("http://127.0.0.1:3000/api/consult/oracle_ask"))).toString("base64") },
+      }),
+      { params: Promise.resolve({ tool: "oracle_ask" }) },
+    );
+    expect(getSettled.status).toBe(200);
+    const getSettledBody = (await getSettled.json()) as { verdict?: string; receipt?: { mode?: string } };
+    expect(getSettledBody.verdict).toBeTruthy();
+    expect(getSettledBody.receipt?.mode).toBe("demo");
+
     const bad = await consultGet(
       new NextRequest("http://127.0.0.1:3000/api/consult/oracle_ask", {
         method: "GET",
@@ -185,19 +180,10 @@ describe("apps/web /api/consult/[tool] and health routes", () => {
       { params: Promise.resolve({ tool: "oracle_ask" }) },
     );
     expect(bad.status).toBe(402);
-    const badBody = (await bad.json()) as { error?: string; accepts?: unknown[]; resource?: { url?: string } };
-    // GET is a probe verb: it answers a complete challenge, and the malformed
-    // signature is reported in the challenge payload rather than a bare error.
-    expect(badBody.error).toBe("PAYMENT_REQUIRED");
+    const badBody = (await bad.json()) as { error?: string; accepts?: unknown[] };
+    expect(badBody.error).toBe("INVALID_PAYMENT_SIGNATURE");
     expect(badBody.accepts?.length ?? 0).toBeGreaterThan(0);
-    const badHdr = bad.headers.get("payment-required") ?? bad.headers.get("PAYMENT-REQUIRED");
-    expect(badHdr).toBeTruthy();
-    expect(JSON.parse(Buffer.from(badHdr!, "base64").toString("utf8")).x402Version).toBe(2);
 
-    // Unknown tool: a direct handler returns 404 UNKNOWN_TOOL. The middleware
-    // wraps unknown /api/* routes in a challenge before they reach the handler,
-    // which is what x402scan relies on, so assert the middleware behaviour
-    // separately (see middleware-routing test) and keep this at the route level.
     const unknown = await consultGet(
       new NextRequest("http://127.0.0.1:3000/api/consult/nope"),
       { params: Promise.resolve({ tool: "nope" }) },
